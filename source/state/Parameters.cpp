@@ -1,0 +1,522 @@
+#include "state/Parameters.h"
+
+namespace subforge::state
+{
+namespace
+{
+using FParam = juce::AudioParameterFloat;
+using IParam = juce::AudioParameterInt;
+using BParam = juce::AudioParameterBool;
+using CParam = juce::AudioParameterChoice;
+using Range = juce::NormalisableRange<float>;
+
+void addOscGroup (juce::AudioProcessorValueTreeState::ParameterLayout& layout, const juce::String& prefix,
+                  const juce::String& title, bool defaultOn, int defaultTable, int defaultUnison, float defaultDetune,
+                  float defaultLevel, int defaultOct)
+{
+    auto group = std::make_unique<juce::AudioProcessorParameterGroup> (prefix, title, "|");
+    group->addChild (std::make_unique<BParam> (juce::ParameterID (prefix + "_on", 1), title + " On", defaultOn));
+    group->addChild (
+        std::make_unique<IParam> (juce::ParameterID (prefix + "_table", 1), title + " Wavetable", 0, 63, defaultTable));
+    group->addChild (std::make_unique<FParam> (juce::ParameterID (prefix + "_wtPos", 1), title + " WT Pos",
+                                               Range (0.0f, 1.0f), 0.25f));
+    group->addChild (std::make_unique<CParam> (juce::ParameterID (prefix + "_warpMode", 1), title + " Warp Mode",
+                                               dsp::warpModeNames(), 0));
+    group->addChild (
+        std::make_unique<FParam> (juce::ParameterID (prefix + "_warp", 1), title + " Warp", Range (0.0f, 1.0f), 0.0f));
+    group->addChild (std::make_unique<IParam> (juce::ParameterID (prefix + "_unison", 1), title + " Unison", 1,
+                                               dsp::kMaxUnisonVoices, defaultUnison));
+    group->addChild (std::make_unique<FParam> (juce::ParameterID (prefix + "_detune", 1), title + " Detune",
+                                               Range (0.0f, 1.0f), defaultDetune));
+    group->addChild (std::make_unique<FParam> (juce::ParameterID (prefix + "_blend", 1), title + " Blend",
+                                               Range (0.0f, 1.0f), 0.75f));
+    group->addChild (std::make_unique<FParam> (juce::ParameterID (prefix + "_width", 1), title + " Width",
+                                               Range (0.0f, 1.0f), 0.85f));
+    group->addChild (std::make_unique<CParam> (juce::ParameterID (prefix + "_stack", 1), title + " Stack",
+                                               juce::StringArray { "Classic", "Center", "Octave", "Fifth" }, 0));
+    group->addChild (std::make_unique<FParam> (juce::ParameterID (prefix + "_phase", 1), title + " Phase",
+                                               Range (0.0f, 1.0f), 0.0f));
+    group->addChild (std::make_unique<FParam> (juce::ParameterID (prefix + "_phaseRand", 1), title + " Phase Rand",
+                                               Range (0.0f, 1.0f), 0.0f));
+    group->addChild (
+        std::make_unique<IParam> (juce::ParameterID (prefix + "_oct", 1), title + " Octave", -4, 4, defaultOct));
+    group->addChild (std::make_unique<IParam> (juce::ParameterID (prefix + "_semi", 1), title + " Semi", -12, 12, 0));
+    group->addChild (std::make_unique<FParam> (juce::ParameterID (prefix + "_fine", 1), title + " Fine",
+                                               Range (-100.0f, 100.0f), 0.0f));
+    group->addChild (std::make_unique<FParam> (juce::ParameterID (prefix + "_level", 1), title + " Level",
+                                               Range (0.0f, 1.0f), defaultLevel));
+    group->addChild (
+        std::make_unique<FParam> (juce::ParameterID (prefix + "_pan", 1), title + " Pan", Range (-1.0f, 1.0f), 0.0f));
+    layout.add (std::move (group));
+}
+
+void addFilterGroup (juce::AudioProcessorValueTreeState::ParameterLayout& layout, const juce::String& prefix,
+                     const juce::String& title, bool defaultOn, int defaultType, float defaultCutoff)
+{
+    auto group = std::make_unique<juce::AudioProcessorParameterGroup> (prefix, title, "|");
+    group->addChild (std::make_unique<BParam> (juce::ParameterID (prefix + "_on", 1), title + " On", defaultOn));
+    group->addChild (std::make_unique<CParam> (juce::ParameterID (prefix + "_type", 1), title + " Type",
+                                               dsp::filterTypeNames(), defaultType));
+    Range cutRange (20.0f, 20000.0f);
+    cutRange.setSkewForCentre (900.0f);
+    group->addChild (std::make_unique<FParam> (juce::ParameterID (prefix + "_cutoff", 1), title + " Cutoff", cutRange,
+                                               defaultCutoff));
+    group->addChild (
+        std::make_unique<FParam> (juce::ParameterID (prefix + "_res", 1), title + " Res", Range (0.0f, 0.98f), 0.28f));
+    group->addChild (std::make_unique<FParam> (juce::ParameterID (prefix + "_drive", 1), title + " Drive",
+                                               Range (0.0f, 1.0f), 0.18f));
+    group->addChild (std::make_unique<FParam> (juce::ParameterID (prefix + "_morph", 1), title + " Morph",
+                                               Range (0.0f, 1.0f), 0.45f));
+    group->addChild (
+        std::make_unique<FParam> (juce::ParameterID (prefix + "_mix", 1), title + " Mix", Range (0.0f, 1.0f), 1.0f));
+    layout.add (std::move (group));
+}
+} // namespace
+
+juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+
+    // Global & Voice Performance
+    {
+        auto g = std::make_unique<juce::AudioProcessorParameterGroup> ("global", "Global", "|");
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("voice_mono", 1), "Mono", true));
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("voice_legato", 1), "Legato", true));
+        Range glideRange (0.0f, 1.0f);
+        glideRange.setSkewForCentre (0.12f);
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("voice_glide", 1), "Glide", glideRange, 0.045f));
+        g->addChild (std::make_unique<IParam> (juce::ParameterID ("voice_bend", 1), "Bend Range", 1, 24, 12));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("master_gain", 1), "Master Gain",
+                                               Range (-24.0f, 12.0f), -3.0f));
+        for (int m = 1; m <= 4; ++m)
+            g->addChild (std::make_unique<FParam> (juce::ParameterID ("macro_" + juce::String (m), 1),
+                                                   "Macro " + juce::String (m), Range (0.0f, 1.0f), 0.0f));
+        layout.add (std::move (g));
+    }
+
+    // Oscillators A & B
+    addOscGroup (layout, "oscA", "OSC A", true, 2, 5, 0.22f, 0.80f, -1);
+    addOscGroup (layout, "oscB", "OSC B", true, 5, 3, 0.14f, 0.55f, 0);
+
+    // Dedicated Sub + Noise
+    {
+        auto g = std::make_unique<juce::AudioProcessorParameterGroup> ("subnoise", "Sub & Noise", "|");
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("sub_on", 1), "Sub On", true));
+        g->addChild (
+            std::make_unique<CParam> (juce::ParameterID ("sub_shape", 1), "Sub Shape", dsp::subShapeNames(), 0));
+        g->addChild (std::make_unique<IParam> (juce::ParameterID ("sub_oct", 1), "Sub Octave", -2, 0, -1));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("sub_phase", 1), "Sub Phase", Range (0.0f, 1.0f), 0.0f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("sub_drive", 1), "Sub Drive", Range (0.0f, 1.0f), 0.12f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("sub_level", 1), "Sub Level", Range (0.0f, 1.0f), 0.65f));
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("sub_direct", 1), "Sub Direct Out", true));
+
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("noise_on", 1), "Noise On", false));
+        g->addChild (
+            std::make_unique<CParam> (juce::ParameterID ("noise_type", 1), "Noise Type", dsp::noiseTypeNames(), 5));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("noise_color", 1), "Noise Color", Range (0.0f, 1.0f), 0.55f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("noise_level", 1), "Noise Level", Range (0.0f, 1.0f), 0.25f));
+        layout.add (std::move (g));
+    }
+
+    // Filter Routing + Filter 1 & Filter 2
+    {
+        auto g = std::make_unique<juce::AudioProcessorParameterGroup> ("flt_route", "Filter Routing", "|");
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("flt_parallel", 1), "Parallel Filters", false));
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("flt_oscA", 1), "OSC A -> Filter", true));
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("flt_oscB", 1), "OSC B -> Filter", true));
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("flt_sub", 1), "Sub -> Filter", false));
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("flt_noise", 1), "Noise -> Filter", true));
+        layout.add (std::move (g));
+    }
+    addFilterGroup (layout, "flt1", "Filter 1", true, static_cast<int> (dsp::FilterType::lp24), 1400.0f);
+    addFilterGroup (layout, "flt2", "Filter 2", false, static_cast<int> (dsp::FilterType::dualNotch), 850.0f);
+
+    // 3 Envelopes
+    Range timeRange (0.001f, 6.0f);
+    timeRange.setSkewForCentre (0.35f);
+    for (int e = 1; e <= dsp::kNumEnvs; ++e)
+    {
+        const auto p = "env" + juce::String (e);
+        const auto t = "ENV " + juce::String (e);
+        auto g = std::make_unique<juce::AudioProcessorParameterGroup> (p, t, "|");
+        g->addChild (std::make_unique<FParam> (juce::ParameterID (p + "_att", 1), t + " Attack", timeRange,
+                                               e == 1 ? 0.004f : 0.002f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID (p + "_hold", 1), t + " Hold", Range (0.0f, 1.0f), 0.0f));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID (p + "_dec", 1), t + " Decay", timeRange,
+                                               e == 3 ? 0.08f : 0.42f));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID (p + "_sus", 1), t + " Sustain", Range (0.0f, 1.0f),
+                                               e == 1 ? 0.85f : (e == 2 ? 0.25f : 0.0f)));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID (p + "_rel", 1), t + " Release", timeRange, 0.09f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID (p + "_curve", 1), t + " Curve", Range (-1.0f, 1.0f), -0.35f));
+        layout.add (std::move (g));
+    }
+
+    // 4 Drawable LFOs
+    Range rateRange (0.05f, 32.0f);
+    rateRange.setSkewForCentre (2.5f);
+    for (int l = 1; l <= dsp::kNumLfos; ++l)
+    {
+        const auto p = "lfo" + juce::String (l);
+        const auto t = "LFO " + juce::String (l);
+        auto g = std::make_unique<juce::AudioProcessorParameterGroup> (p, t, "|");
+        g->addChild (
+            std::make_unique<CParam> (juce::ParameterID (p + "_mode", 1), t + " Mode", dsp::lfoModeNames(), 0));
+        g->addChild (std::make_unique<CParam> (juce::ParameterID (p + "_sync", 1), t + " Sync", dsp::lfoSyncNames(),
+                                               l == 1 ? 7 : 10)); // 1/4, 1/8
+        g->addChild (std::make_unique<FParam> (juce::ParameterID (p + "_rate", 1), t + " Rate", rateRange, 2.0f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID (p + "_smooth", 1), t + " Smooth", Range (0.0f, 1.0f), 0.06f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID (p + "_phase", 1), t + " Phase", Range (0.0f, 1.0f), 0.0f));
+        g->addChild (std::make_unique<BParam> (juce::ParameterID (p + "_bipolar", 1), t + " Bipolar", false));
+        layout.add (std::move (g));
+    }
+
+    // 6-Slot Bass FX Rack
+    {
+        auto g = std::make_unique<juce::AudioProcessorParameterGroup> ("fx", "Bass FX Rack", "|");
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("fx_distOn", 1), "Dist On", true));
+        g->addChild (
+            std::make_unique<CParam> (juce::ParameterID ("fx_distMode", 1), "Dist Mode", dsp::distModeNames(), 0));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_distDrive", 1), "Dist Drive", Range (0.0f, 1.0f), 0.30f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_distTone", 1), "Dist Tone", Range (0.0f, 1.0f), 0.72f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_distMix", 1), "Dist Mix", Range (0.0f, 1.0f), 0.55f));
+
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("fx_ottOn", 1), "OTT On", true));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_ottDepth", 1), "OTT Depth", Range (0.0f, 1.0f), 0.42f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_ottTime", 1), "OTT Time", Range (0.0f, 1.0f), 0.35f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_ottLow", 1), "OTT Low", Range (-12.0f, 12.0f), 1.5f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_ottMid", 1), "OTT Mid", Range (-12.0f, 12.0f), 0.5f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_ottHigh", 1), "OTT High", Range (-12.0f, 12.0f), 1.0f));
+
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("fx_chorusOn", 1), "Chorus On", false));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("fx_chorusRate", 1), "Chorus Rate",
+                                               Range (0.05f, 8.0f), 0.65f));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("fx_chorusDepth", 1), "Chorus Depth",
+                                               Range (0.0f, 1.0f), 0.45f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_chorusMix", 1), "Chorus Mix", Range (0.0f, 1.0f), 0.30f));
+
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("fx_phaserOn", 1), "Phaser On", false));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("fx_phaserRate", 1), "Phaser Rate",
+                                               Range (0.05f, 8.0f), 0.38f));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("fx_phaserDepth", 1), "Phaser Depth",
+                                               Range (0.0f, 1.0f), 0.60f));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("fx_phaserFb", 1), "Phaser Feedback",
+                                               Range (0.0f, 0.95f), 0.55f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_phaserMix", 1), "Phaser Mix", Range (0.0f, 1.0f), 0.40f));
+
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("fx_eqOn", 1), "EQ On", true));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_eqLow", 1), "EQ Low", Range (-12.0f, 12.0f), 1.5f));
+        Range midFreqRange (150.0f, 4000.0f);
+        midFreqRange.setSkewForCentre (700.0f);
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_eqMidFreq", 1), "EQ Mid Freq", midFreqRange, 650.0f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_eqMid", 1), "EQ Mid", Range (-12.0f, 12.0f), 0.0f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_eqHigh", 1), "EQ High", Range (-12.0f, 12.0f), 1.0f));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("fx_monoBelow", 1), "Sub Mono Hz",
+                                               Range (0.0f, 300.0f), 120.0f));
+
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("fx_spaceOn", 1), "Space On", false));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_spaceSize", 1), "Space Size", Range (0.0f, 1.0f), 0.35f));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("fx_spaceDecay", 1), "Space Decay",
+                                               Range (0.0f, 1.0f), 0.35f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("fx_spaceMix", 1), "Space Mix", Range (0.0f, 1.0f), 0.18f));
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("fx_limiterOn", 1), "Limiter On", true));
+        layout.add (std::move (g));
+    }
+
+    return layout;
+}
+
+void ParameterCache::bind (juce::AudioProcessorValueTreeState& apvts)
+{
+    auto p = [&apvts] (const juce::String& id) { return apvts.getRawParameterValue (id); };
+    mono = p ("voice_mono");
+    legato = p ("voice_legato");
+    glide = p ("voice_glide");
+    bendRange = p ("voice_bend");
+    masterGain = p ("master_gain");
+
+    auto bindOsc = [&p] (OscPtrs& o, const juce::String& pre)
+    {
+        o.on = p (pre + "_on");
+        o.table = p (pre + "_table");
+        o.wtPos = p (pre + "_wtPos");
+        o.warpMode = p (pre + "_warpMode");
+        o.warp = p (pre + "_warp");
+        o.unison = p (pre + "_unison");
+        o.detune = p (pre + "_detune");
+        o.blend = p (pre + "_blend");
+        o.width = p (pre + "_width");
+        o.stack = p (pre + "_stack");
+        o.phase = p (pre + "_phase");
+        o.phaseRand = p (pre + "_phaseRand");
+        o.oct = p (pre + "_oct");
+        o.semi = p (pre + "_semi");
+        o.fine = p (pre + "_fine");
+        o.level = p (pre + "_level");
+        o.pan = p (pre + "_pan");
+    };
+    bindOsc (oscA, "oscA");
+    bindOsc (oscB, "oscB");
+
+    subOn = p ("sub_on");
+    subShape = p ("sub_shape");
+    subOct = p ("sub_oct");
+    subPhase = p ("sub_phase");
+    subDrive = p ("sub_drive");
+    subLevel = p ("sub_level");
+    subDirect = p ("sub_direct");
+
+    noiseOn = p ("noise_on");
+    noiseType = p ("noise_type");
+    noiseColor = p ("noise_color");
+    noiseLevel = p ("noise_level");
+
+    fltParallel = p ("flt_parallel");
+    oscAToF1 = p ("flt_oscA");
+    oscBToF1 = p ("flt_oscB");
+    subToF1 = p ("flt_sub");
+    noiseToF1 = p ("flt_noise");
+
+    auto bindFlt = [&p] (FilterPtrs& f, const juce::String& pre)
+    {
+        f.on = p (pre + "_on");
+        f.type = p (pre + "_type");
+        f.cutoff = p (pre + "_cutoff");
+        f.res = p (pre + "_res");
+        f.drive = p (pre + "_drive");
+        f.morph = p (pre + "_morph");
+        f.mix = p (pre + "_mix");
+    };
+    bindFlt (flt1, "flt1");
+    bindFlt (flt2, "flt2");
+
+    for (int e = 0; e < dsp::kNumEnvs; ++e)
+    {
+        const auto pre = "env" + juce::String (e + 1);
+        auto& ep = envs[static_cast<std::size_t> (e)];
+        ep.attack = p (pre + "_att");
+        ep.hold = p (pre + "_hold");
+        ep.decay = p (pre + "_dec");
+        ep.sustain = p (pre + "_sus");
+        ep.release = p (pre + "_rel");
+        ep.curve = p (pre + "_curve");
+    }
+
+    for (int l = 0; l < dsp::kNumLfos; ++l)
+    {
+        const auto pre = "lfo" + juce::String (l + 1);
+        auto& lp = lfos[static_cast<std::size_t> (l)];
+        lp.mode = p (pre + "_mode");
+        lp.sync = p (pre + "_sync");
+        lp.rate = p (pre + "_rate");
+        lp.smooth = p (pre + "_smooth");
+        lp.phase = p (pre + "_phase");
+        lp.bipolar = p (pre + "_bipolar");
+    }
+
+    for (int m = 0; m < 4; ++m)
+        macros[static_cast<std::size_t> (m)] = p ("macro_" + juce::String (m + 1));
+
+    distOn = p ("fx_distOn");
+    distMode = p ("fx_distMode");
+    distDrive = p ("fx_distDrive");
+    distTone = p ("fx_distTone");
+    distMix = p ("fx_distMix");
+
+    ottOn = p ("fx_ottOn");
+    ottDepth = p ("fx_ottDepth");
+    ottTime = p ("fx_ottTime");
+    ottLow = p ("fx_ottLow");
+    ottMid = p ("fx_ottMid");
+    ottHigh = p ("fx_ottHigh");
+
+    chorusOn = p ("fx_chorusOn");
+    chorusRate = p ("fx_chorusRate");
+    chorusDepth = p ("fx_chorusDepth");
+    chorusMix = p ("fx_chorusMix");
+
+    phaserOn = p ("fx_phaserOn");
+    phaserRate = p ("fx_phaserRate");
+    phaserDepth = p ("fx_phaserDepth");
+    phaserFb = p ("fx_phaserFb");
+    phaserMix = p ("fx_phaserMix");
+
+    eqOn = p ("fx_eqOn");
+    eqLow = p ("fx_eqLow");
+    eqMidFreq = p ("fx_eqMidFreq");
+    eqMid = p ("fx_eqMid");
+    eqHigh = p ("fx_eqHigh");
+    monoBelow = p ("fx_monoBelow");
+
+    spaceOn = p ("fx_spaceOn");
+    spaceSize = p ("fx_spaceSize");
+    spaceDecay = p ("fx_spaceDecay");
+    spaceMix = p ("fx_spaceMix");
+    limiterOn = p ("fx_limiterOn");
+}
+
+dsp::SynthParams ParameterCache::snapshot() const noexcept
+{
+    dsp::SynthParams s;
+    s.monoMode = get (mono, 1.0f) >= 0.5f;
+    s.legatoMode = get (legato, 1.0f) >= 0.5f;
+    s.glideSec = get (glide, 0.045f);
+    s.pitchBendRange = juce::roundToInt (get (bendRange, 12.0f));
+    s.masterGainDb = get (masterGain, -3.0f);
+
+    auto readOsc = [this] (const OscPtrs& o, int& outTable) -> dsp::OscParams
+    {
+        dsp::OscParams r;
+        r.enabled = get (o.on, 1.0f) >= 0.5f;
+        outTable = juce::roundToInt (get (o.table, 0.0f));
+        r.wtPos = get (o.wtPos, 0.0f);
+        r.warpMode = static_cast<dsp::WarpMode> (
+            juce::jlimit (0, static_cast<int> (dsp::WarpMode::count) - 1, juce::roundToInt (get (o.warpMode, 0.0f))));
+        r.warpAmount = get (o.warp, 0.0f);
+        r.unisonVoices = juce::jlimit (1, dsp::kMaxUnisonVoices, juce::roundToInt (get (o.unison, 1.0f)));
+        r.unisonDetune = get (o.detune, 0.15f);
+        r.unisonBlend = get (o.blend, 0.75f);
+        r.unisonWidth = get (o.width, 0.85f);
+        r.stack = static_cast<dsp::UnisonStack> (
+            juce::jlimit (0, static_cast<int> (dsp::UnisonStack::count) - 1, juce::roundToInt (get (o.stack, 0.0f))));
+        r.phaseOffset = get (o.phase, 0.0f);
+        r.phaseRandom = get (o.phaseRand, 0.0f);
+        r.pitchSemi = get (o.oct, 0.0f) * 12.0f + get (o.semi, 0.0f) + get (o.fine, 0.0f) * 0.01f;
+        r.level = get (o.level, 0.8f);
+        r.pan = get (o.pan, 0.0f);
+        return r;
+    };
+    s.oscA = readOsc (oscA, s.oscATable);
+    s.oscB = readOsc (oscB, s.oscBTable);
+
+    s.subEnabled = get (subOn, 1.0f) >= 0.5f;
+    s.subShape = static_cast<dsp::SubShape> (
+        juce::jlimit (0, static_cast<int> (dsp::SubShape::count) - 1, juce::roundToInt (get (subShape, 0.0f))));
+    s.subOctave = juce::roundToInt (get (subOct, -1.0f));
+    s.subPhase = get (subPhase, 0.0f);
+    s.subDrive = get (subDrive, 0.1f);
+    s.subLevel = get (subLevel, 0.65f);
+    s.subDirectOut = get (subDirect, 1.0f) >= 0.5f;
+
+    s.noiseEnabled = get (noiseOn, 0.0f) >= 0.5f;
+    s.noiseType = static_cast<dsp::NoiseType> (
+        juce::jlimit (0, static_cast<int> (dsp::NoiseType::count) - 1, juce::roundToInt (get (noiseType, 5.0f))));
+    s.noiseColor = get (noiseColor, 0.55f);
+    s.noiseLevel = get (noiseLevel, 0.25f);
+
+    s.filterParallel = get (fltParallel, 0.0f) >= 0.5f;
+    s.oscAToF1 = get (oscAToF1, 1.0f) >= 0.5f;
+    s.oscBToF1 = get (oscBToF1, 1.0f) >= 0.5f;
+    s.subToF1 = get (subToF1, 0.0f) >= 0.5f;
+    s.noiseToF1 = get (noiseToF1, 1.0f) >= 0.5f;
+
+    auto readFlt = [this] (const FilterPtrs& f) -> dsp::FilterParams
+    {
+        dsp::FilterParams r;
+        r.enabled = get (f.on, 1.0f) >= 0.5f;
+        r.type = static_cast<dsp::FilterType> (
+            juce::jlimit (0, static_cast<int> (dsp::FilterType::count) - 1, juce::roundToInt (get (f.type, 1.0f))));
+        r.cutoffHz = get (f.cutoff, 1400.0f);
+        r.resonance = get (f.res, 0.25f);
+        r.drive = get (f.drive, 0.15f);
+        r.morph = get (f.morph, 0.5f);
+        r.mix = get (f.mix, 1.0f);
+        return r;
+    };
+    s.filter1 = readFlt (flt1);
+    s.filter2 = readFlt (flt2);
+
+    for (int e = 0; e < dsp::kNumEnvs; ++e)
+    {
+        const auto& ep = envs[static_cast<std::size_t> (e)];
+        auto& dst = s.envs[static_cast<std::size_t> (e)];
+        dst.attackSec = get (ep.attack, 0.004f);
+        dst.holdSec = get (ep.hold, 0.0f);
+        dst.decaySec = get (ep.decay, 0.35f);
+        dst.sustain = get (ep.sustain, 0.75f);
+        dst.releaseSec = get (ep.release, 0.08f);
+        dst.curve = get (ep.curve, -0.35f);
+    }
+
+    for (int l = 0; l < dsp::kNumLfos; ++l)
+    {
+        const auto& lp = lfos[static_cast<std::size_t> (l)];
+        auto& dst = s.lfos[static_cast<std::size_t> (l)];
+        dst.mode = static_cast<dsp::LfoMode> (
+            juce::jlimit (0, static_cast<int> (dsp::LfoMode::count) - 1, juce::roundToInt (get (lp.mode, 0.0f))));
+        dst.sync = static_cast<dsp::LfoSyncRate> (
+            juce::jlimit (0, static_cast<int> (dsp::LfoSyncRate::count) - 1, juce::roundToInt (get (lp.sync, 7.0f))));
+        dst.rateHz = get (lp.rate, 2.0f);
+        dst.smooth = get (lp.smooth, 0.06f);
+        dst.phaseOffset = get (lp.phase, 0.0f);
+        dst.bipolar = get (lp.bipolar, 0.0f) >= 0.5f;
+    }
+
+    for (int m = 0; m < 4; ++m)
+        s.macros[static_cast<std::size_t> (m)] = get (macros[static_cast<std::size_t> (m)], 0.0f);
+
+    s.fx.distOn = get (distOn, 1.0f) >= 0.5f;
+    s.fx.distMode = static_cast<dsp::DistMode> (
+        juce::jlimit (0, static_cast<int> (dsp::DistMode::count) - 1, juce::roundToInt (get (distMode, 0.0f))));
+    s.fx.distDrive = get (distDrive, 0.3f);
+    s.fx.distTone = get (distTone, 0.7f);
+    s.fx.distMix = get (distMix, 0.5f);
+
+    s.fx.ottOn = get (ottOn, 1.0f) >= 0.5f;
+    s.fx.ottDepth = get (ottDepth, 0.4f);
+    s.fx.ottTime = get (ottTime, 0.35f);
+    s.fx.ottLowGain = get (ottLow, 1.5f);
+    s.fx.ottMidGain = get (ottMid, 0.5f);
+    s.fx.ottHighGain = get (ottHigh, 1.0f);
+
+    s.fx.chorusOn = get (chorusOn, 0.0f) >= 0.5f;
+    s.fx.chorusRate = get (chorusRate, 0.65f);
+    s.fx.chorusDepth = get (chorusDepth, 0.45f);
+    s.fx.chorusMix = get (chorusMix, 0.30f);
+
+    s.fx.phaserOn = get (phaserOn, 0.0f) >= 0.5f;
+    s.fx.phaserRate = get (phaserRate, 0.38f);
+    s.fx.phaserDepth = get (phaserDepth, 0.6f);
+    s.fx.phaserFeedback = get (phaserFb, 0.55f);
+    s.fx.phaserMix = get (phaserMix, 0.4f);
+
+    s.fx.eqOn = get (eqOn, 1.0f) >= 0.5f;
+    s.fx.eqLowDb = get (eqLow, 1.5f);
+    s.fx.eqMidFreq = get (eqMidFreq, 650.0f);
+    s.fx.eqMidDb = get (eqMid, 0.0f);
+    s.fx.eqHighDb = get (eqHigh, 1.0f);
+    s.fx.monoBelowHz = get (monoBelow, 120.0f);
+
+    s.fx.spaceOn = get (spaceOn, 0.0f) >= 0.5f;
+    s.fx.spaceSize = get (spaceSize, 0.35f);
+    s.fx.spaceDecay = get (spaceDecay, 0.35f);
+    s.fx.spaceMix = get (spaceMix, 0.18f);
+    s.fx.limiterOn = get (limiterOn, 1.0f) >= 0.5f;
+
+    return s;
+}
+} // namespace subforge::state

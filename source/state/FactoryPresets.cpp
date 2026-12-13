@@ -1,0 +1,788 @@
+#include "state/FactoryPresets.h"
+
+namespace subforge::state
+{
+namespace
+{
+using MS = dsp::ModSource;
+using MD = dsp::ModDest;
+using FT = dsp::FilterType;
+using WM = dsp::WarpMode;
+using DM = dsp::DistMode;
+using LP = dsp::LfoShapePreset;
+
+void setParam (juce::AudioProcessorValueTreeState& apvts, const juce::String& id, float value)
+{
+    if (auto* p = apvts.getParameter (id))
+        p->setValueNotifyingHost (p->convertTo0to1 (value));
+}
+
+std::vector<BassPreset> buildFactoryPresets()
+{
+    std::vector<BassPreset> list;
+
+    // 1. Neuro Reese (Flagship default patch!)
+    list.push_back ({ "Neuro Reese",
+                      "Neuro & DnB",
+                      { { "oscA_table", 2.0f },
+                        { "oscA_wtPos", 0.35f },
+                        { "oscA_unison", 7.0f },
+                        { "oscA_detune", 0.28f },
+                        { "oscA_warpMode", static_cast<float> (WM::bendPlusMinus) },
+                        { "oscA_warp", 0.32f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_table", 3.0f },
+                        { "oscB_wtPos", 0.40f },
+                        { "oscB_unison", 5.0f },
+                        { "oscB_detune", 0.22f },
+                        { "oscB_level", 0.62f },
+                        { "sub_on", 1.0f },
+                        { "sub_level", 0.70f },
+                        { "sub_direct", 1.0f },
+                        { "flt1_type", static_cast<float> (FT::lp24) },
+                        { "flt1_cutoff", 950.0f },
+                        { "flt1_res", 0.32f },
+                        { "flt1_drive", 0.35f },
+                        { "flt2_on", 1.0f },
+                        { "flt2_type", static_cast<float> (FT::dualNotch) },
+                        { "flt2_cutoff", 620.0f },
+                        { "flt2_res", 0.62f },
+                        { "fx_distOn", 1.0f },
+                        { "fx_distMode", static_cast<float> (DM::asymFuzz) },
+                        { "fx_distDrive", 0.42f },
+                        { "fx_distMix", 0.58f },
+                        { "fx_ottOn", 1.0f },
+                        { "fx_ottDepth", 0.55f },
+                        { "fx_chorusOn", 1.0f },
+                        { "fx_chorusMix", 0.28f },
+                        { "fx_monoBelow", 130.0f },
+                        { "voice_glide", 0.065f } },
+                      { { MS::lfo1, MD::filter2Cutoff, 0.48f, true, true },
+                        { MS::lfo1, MD::oscAWtPos, 0.35f, false, true },
+                        { MS::env2, MD::filter1Cutoff, 0.42f, false, true },
+                        { MS::macro1, MD::filter1Cutoff, 0.55f, false, true },
+                        { MS::macro2, MD::distDrive, 0.45f, false, true } },
+                      { LP::sine, LP::wobble, LP::pluck, LP::neuroGate } });
+
+    // 2. Mefjus Growl
+    list.push_back ({ "Mefjus Growl",
+                      "Neuro & DnB",
+                      { { "oscA_table", 5.0f },
+                        { "oscA_wtPos", 0.20f },
+                        { "oscA_warpMode", static_cast<float> (WM::fmCross) },
+                        { "oscA_warp", 0.48f },
+                        { "oscA_unison", 3.0f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_table", 0.0f },
+                        { "oscB_wtPos", 0.0f },
+                        { "oscB_oct", 1.0f },
+                        { "oscB_level", 0.25f },
+                        { "sub_level", 0.72f },
+                        { "flt1_type", static_cast<float> (FT::formantVowel) },
+                        { "flt1_cutoff", 820.0f },
+                        { "flt1_res", 0.58f },
+                        { "flt1_morph", 0.15f },
+                        { "flt2_on", 1.0f },
+                        { "flt2_type", static_cast<float> (FT::lp24) },
+                        { "flt2_cutoff", 3200.0f },
+                        { "fx_distDrive", 0.55f },
+                        { "fx_distMix", 0.65f },
+                        { "fx_ottDepth", 0.68f },
+                        { "lfo1_sync", 7.0f } },
+                      { { MS::lfo1, MD::filter1Morph, 0.72f, false, true },
+                        { MS::lfo1, MD::oscAWarp, 0.38f, false, true },
+                        { MS::lfo1, MD::filter1Cutoff, 0.28f, false, true },
+                        { MS::macro1, MD::ottDepth, 0.30f, false, true } },
+                      { LP::wobble, LP::sawDown, LP::pluck, LP::neuroGate } });
+
+    // 3. Noisia Comb Tear
+    list.push_back ({ "Noisia Comb Tear",
+                      "Neuro & DnB",
+                      { { "oscA_table", 19.0f },
+                        { "oscA_wtPos", 0.45f },
+                        { "oscA_unison", 5.0f },
+                        { "oscA_detune", 0.32f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_table", 22.0f },
+                        { "oscB_level", 0.55f },
+                        { "sub_level", 0.72f },
+                        { "flt1_type", static_cast<float> (FT::combPlus) },
+                        { "flt1_cutoff", 180.0f },
+                        { "flt1_res", 0.72f },
+                        { "flt1_drive", 0.45f },
+                        { "flt2_on", 1.0f },
+                        { "flt2_type", static_cast<float> (FT::lp24) },
+                        { "flt2_cutoff", 2600.0f },
+                        { "fx_distMode", static_cast<float> (DM::sineFold) },
+                        { "fx_distDrive", 0.45f },
+                        { "fx_ottDepth", 0.65f },
+                        { "fx_phaserOn", 1.0f },
+                        { "fx_phaserMix", 0.35f } },
+                      { { MS::lfo1, MD::filter1Cutoff, 0.36f, true, true },
+                        { MS::env2, MD::oscAWtPos, 0.45f, false, true },
+                        { MS::macro1, MD::filter1Res, 0.25f, false, true } },
+                      { LP::neuroGate, LP::sine, LP::pluck, LP::stepBass } });
+
+    // 4. Liquid Sub Glide
+    list.push_back ({ "Liquid Sub Glide",
+                      "Neuro & DnB",
+                      { { "oscA_table", 17.0f },
+                        { "oscA_wtPos", 0.30f },
+                        { "oscA_unison", 6.0f },
+                        { "oscA_detune", 0.16f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_on", 0.0f },
+                        { "sub_shape", 4.0f },
+                        { "sub_level", 0.80f },
+                        { "flt1_type", static_cast<float> (FT::lp24) },
+                        { "flt1_cutoff", 480.0f },
+                        { "flt1_res", 0.18f },
+                        { "fx_distDrive", 0.18f },
+                        { "fx_distMix", 0.30f },
+                        { "fx_ottDepth", 0.25f },
+                        { "fx_chorusOn", 1.0f },
+                        { "fx_chorusMix", 0.32f },
+                        { "voice_glide", 0.11f },
+                        { "env1_att", 0.015f },
+                        { "env1_rel", 0.18f } },
+                      { { MS::lfo1, MD::oscAWtPos, 0.32f, false, true },
+                        { MS::lfo1, MD::filter1Cutoff, 0.22f, false, true },
+                        { MS::macro1, MD::filter1Cutoff, 0.50f, false, true } },
+                      { LP::sine, LP::triangle, LP::pluck, LP::wobble } });
+
+    // 5. Cyber Wobble (Dubstep)
+    list.push_back ({ "Cyber Wobble",
+                      "Dubstep",
+                      { { "oscA_table", 10.0f },
+                        { "oscA_wtPos", 0.30f },
+                        { "oscA_warpMode", static_cast<float> (WM::fmSub) },
+                        { "oscA_warp", 0.35f },
+                        { "oscA_unison", 4.0f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_table", 18.0f },
+                        { "oscB_level", 0.50f },
+                        { "sub_level", 0.72f },
+                        { "flt1_type", static_cast<float> (FT::lp24) },
+                        { "flt1_cutoff", 180.0f },
+                        { "flt1_res", 0.48f },
+                        { "flt1_drive", 0.42f },
+                        { "lfo1_sync", 10.0f },
+                        { "fx_distDrive", 0.52f },
+                        { "fx_ottDepth", 0.62f } },
+                      { { MS::lfo1, MD::filter1Cutoff, 0.68f, false, true },
+                        { MS::lfo1, MD::oscAWtPos, 0.50f, false, true },
+                        { MS::lfo1, MD::oscAWarp, 0.30f, false, true },
+                        { MS::macro1, MD::filter1Res, 0.35f, false, true } },
+                      { LP::wobble, LP::sawDown, LP::pluck, LP::stepBass } });
+
+    // 6. Monster Vowel Talk
+    list.push_back ({ "Monster Vowel Talk",
+                      "Dubstep",
+                      { { "oscA_table", 7.0f },
+                        { "oscA_wtPos", 0.15f },
+                        { "oscA_unison", 3.0f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_table", 6.0f },
+                        { "oscB_level", 0.65f },
+                        { "oscB_oct", -1.0f },
+                        { "sub_level", 0.75f },
+                        { "flt1_type", static_cast<float> (FT::formantVowel) },
+                        { "flt1_cutoff", 950.0f },
+                        { "flt1_res", 0.65f },
+                        { "flt1_morph", 0.10f },
+                        { "fx_distDrive", 0.58f },
+                        { "fx_ottDepth", 0.72f },
+                        { "lfo1_sync", 7.0f } },
+                      { { MS::lfo1, MD::filter1Morph, 0.85f, false, true },
+                        { MS::lfo1, MD::oscAWtPos, 0.65f, false, true },
+                        { MS::lfo1, MD::oscBWtPos, 0.65f, false, true } },
+                      { LP::wobble, LP::sine, LP::pluck, LP::neuroGate } });
+
+    // 7. Riddim Square
+    list.push_back (
+        { "Riddim Square",
+          "Dubstep",
+          { { "oscA_table", 11.0f },   { "oscA_wtPos", 0.45f },  { "oscA_warpMode", static_cast<float> (WM::pwm) },
+            { "oscA_warp", 0.25f },    { "oscA_unison", 2.0f },  { "oscA_detune", 0.08f },
+            { "oscA_oct", -1.0f },     { "oscB_table", 0.0f },   { "oscB_wtPos", 0.75f },
+            { "oscB_oct", 0.0f },      { "oscB_level", 0.42f },  { "flt1_type", static_cast<float> (FT::bp24) },
+            { "flt1_cutoff", 520.0f }, { "flt1_res", 0.62f },    { "fx_distMode", static_cast<float> (DM::hardClip) },
+            { "fx_distDrive", 0.48f }, { "fx_ottDepth", 0.70f }, { "fx_phaserOn", 1.0f },
+            { "fx_phaserMix", 0.42f }, { "lfo1_sync", 7.0f } },
+          { { MS::lfo1, MD::filter1Cutoff, 0.55f, false, true },
+            { MS::lfo1, MD::oscAWarp, 0.42f, false, true },
+            { MS::lfo1, MD::oscALevel, 0.35f, false, true } },
+          { LP::stepBass, LP::wobble, LP::pluck, LP::neuroGate } });
+
+    // 8. Metallic Wavefold
+    list.push_back ({ "Metallic Wavefold",
+                      "Dubstep",
+                      { { "oscA_table", 9.0f },
+                        { "oscA_wtPos", 0.25f },
+                        { "oscA_warpMode", static_cast<float> (WM::wavefold) },
+                        { "oscA_warp", 0.42f },
+                        { "oscA_unison", 3.0f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_on", 0.0f },
+                        { "sub_level", 0.75f },
+                        { "flt1_type", static_cast<float> (FT::combMinus) },
+                        { "flt1_cutoff", 260.0f },
+                        { "flt1_res", 0.66f },
+                        { "fx_distMode", static_cast<float> (DM::sineFold) },
+                        { "fx_distDrive", 0.50f },
+                        { "fx_ottDepth", 0.66f } },
+                      { { MS::lfo1, MD::oscAWarp, 0.52f, false, true },
+                        { MS::lfo1, MD::oscAWtPos, 0.55f, false, true },
+                        { MS::env2, MD::filter1Cutoff, 0.38f, false, true } },
+                      { LP::pluck, LP::wobble, LP::sawDown, LP::neuroGate } });
+
+    // 9. Acid 303 Squelch
+    list.push_back ({ "Acid 303 Squelch",
+                      "Techno & Acid",
+                      { { "oscA_table", 4.0f },
+                        { "oscA_wtPos", 0.35f },
+                        { "oscA_unison", 1.0f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_on", 0.0f },
+                        { "sub_on", 0.0f },
+                        { "flt1_type", static_cast<float> (FT::acid18) },
+                        { "flt1_cutoff", 160.0f },
+                        { "flt1_res", 0.78f },
+                        { "flt1_drive", 0.55f },
+                        { "env2_dec", 0.24f },
+                        { "env2_sus", 0.05f },
+                        { "fx_distMode", static_cast<float> (DM::diodeRectify) },
+                        { "fx_distDrive", 0.45f },
+                        { "fx_distMix", 0.52f },
+                        { "fx_ottDepth", 0.32f },
+                        { "voice_glide", 0.055f } },
+                      { { MS::env2, MD::filter1Cutoff, 0.72f, false, true },
+                        { MS::velocity, MD::filter1Cutoff, 0.35f, false, true },
+                        { MS::macro1, MD::filter1Cutoff, 0.55f, false, true },
+                        { MS::macro2, MD::filter1Res, 0.22f, false, true } },
+                      { LP::sawDown, LP::wobble, LP::pluck, LP::stepBass } });
+
+    // 10. Warehouse Rumble
+    list.push_back (
+        { "Warehouse Rumble",
+          "Techno & Acid",
+          { { "oscA_table", 20.0f },
+            { "oscA_wtPos", 0.55f },
+            { "oscA_unison", 4.0f },
+            { "oscA_detune", 0.18f },
+            { "oscA_oct", -2.0f },
+            { "oscB_on", 0.0f },
+            { "sub_shape", 5.0f },
+            { "sub_level", 0.85f },
+            { "sub_direct", 0.0f },
+            { "flt_sub", 1.0f },
+            { "flt1_type", static_cast<float> (FT::lp24) },
+            { "flt1_cutoff", 220.0f },
+            { "flt1_res", 0.22f },
+            { "flt1_drive", 0.65f },
+            { "fx_distDrive", 0.62f },
+            { "fx_distMix", 0.65f },
+            { "fx_spaceOn", 1.0f },
+            { "fx_spaceSize", 0.55f },
+            { "fx_spaceDecay", 0.60f },
+            { "fx_spaceMix", 0.32f },
+            { "fx_monoBelow", 160.0f },
+            { "env1_dec", 0.65f },
+            { "env1_rel", 0.28f } },
+          { { MS::env3, MD::oscAPitch, 0.45f, false, true }, { MS::env2, MD::filter1Cutoff, 0.32f, false, true } },
+          { LP::sawDown, LP::sine, LP::pluck, LP::wobble } });
+
+    // 11. Industrial FM Bass
+    list.push_back (
+        { "Industrial FM Bass",
+          "Techno & Acid",
+          { { "oscA_table", 12.0f },
+            { "oscA_wtPos", 0.45f },
+            { "oscA_warpMode", static_cast<float> (WM::fmCross) },
+            { "oscA_warp", 0.55f },
+            { "oscA_unison", 2.0f },
+            { "oscA_oct", -1.0f },
+            { "oscB_table", 15.0f },
+            { "oscB_oct", 1.0f },
+            { "oscB_semi", 7.0f },
+            { "oscB_level", 0.35f },
+            { "noise_on", 1.0f },
+            { "noise_type", 4.0f },
+            { "noise_level", 0.22f },
+            { "flt1_type", static_cast<float> (FT::lp24) },
+            { "flt1_cutoff", 680.0f },
+            { "flt1_res", 0.45f },
+            { "fx_distMode", static_cast<float> (DM::bitCrush) },
+            { "fx_distDrive", 0.38f },
+            { "fx_ottDepth", 0.55f } },
+          { { MS::env2, MD::filter1Cutoff, 0.55f, false, true }, { MS::env2, MD::oscAWarp, 0.35f, false, true } },
+          { LP::pluck, LP::stepBass, LP::sawDown, LP::neuroGate } });
+
+    // 12. UK Garage Organ
+    list.push_back ({ "UK Garage Organ",
+                      "House & Garage",
+                      { { "oscA_table", 14.0f },   { "oscA_wtPos", 0.50f },
+                        { "oscA_unison", 2.0f },   { "oscA_detune", 0.06f },
+                        { "oscA_oct", 0.0f },      { "oscB_table", 11.0f },
+                        { "oscB_oct", -1.0f },     { "oscB_level", 0.55f },
+                        { "sub_level", 0.62f },    { "flt1_type", static_cast<float> (FT::lp12) },
+                        { "flt1_cutoff", 420.0f }, { "flt1_res", 0.25f },
+                        { "env1_dec", 0.32f },     { "env1_sus", 0.12f },
+                        { "env2_dec", 0.20f },     { "env2_sus", 0.05f },
+                        { "fx_distDrive", 0.22f }, { "fx_ottDepth", 0.38f },
+                        { "fx_chorusOn", 1.0f },   { "fx_chorusMix", 0.22f } },
+                      { { MS::env2, MD::filter1Cutoff, 0.58f, false, true },
+                        { MS::velocity, MD::filter1Cutoff, 0.28f, false, true } },
+                      { LP::pluck, LP::sine, LP::wobble, LP::stepBass } });
+
+    // 13. Donk FM Bounce
+    list.push_back (
+        { "Donk FM Bounce",
+          "House & Garage",
+          { { "oscA_table", 12.0f },
+            { "oscA_wtPos", 0.35f },
+            { "oscA_warpMode", static_cast<float> (WM::fmCross) },
+            { "oscA_warp", 0.42f },
+            { "oscA_unison", 1.0f },
+            { "oscA_oct", 0.0f },
+            { "oscB_table", 0.0f },
+            { "oscB_oct", 2.0f },
+            { "oscB_level", 0.15f },
+            { "sub_level", 0.65f },
+            { "noise_on", 1.0f },
+            { "noise_type", 5.0f },
+            { "noise_level", 0.32f },
+            { "flt1_type", static_cast<float> (FT::lp12) },
+            { "flt1_cutoff", 650.0f },
+            { "env1_dec", 0.24f },
+            { "env1_sus", 0.0f },
+            { "env2_dec", 0.14f },
+            { "env2_sus", 0.0f },
+            { "fx_ottDepth", 0.48f } },
+          { { MS::env2, MD::oscAWarp, 0.55f, false, true }, { MS::env2, MD::filter1Cutoff, 0.52f, false, true } },
+          { LP::pluck, LP::sawDown, LP::wobble, LP::sine } });
+
+    // 14. Deep Sub Pluck
+    list.push_back ({ "Deep Sub Pluck",
+                      "House & Garage",
+                      { { "oscA_table", 1.0f },
+                        { "oscA_wtPos", 0.55f },
+                        { "oscA_unison", 3.0f },
+                        { "oscA_detune", 0.10f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_on", 0.0f },
+                        { "sub_shape", 4.0f },
+                        { "sub_level", 0.72f },
+                        { "flt1_type", static_cast<float> (FT::lp24) },
+                        { "flt1_cutoff", 160.0f },
+                        { "flt1_res", 0.20f },
+                        { "env1_dec", 0.36f },
+                        { "env1_sus", 0.18f },
+                        { "env2_dec", 0.22f },
+                        { "env2_sus", 0.0f },
+                        { "fx_distDrive", 0.20f },
+                        { "fx_distMix", 0.35f },
+                        { "fx_ottDepth", 0.30f } },
+                      { { MS::env2, MD::filter1Cutoff, 0.55f, false, true },
+                        { MS::velocity, MD::filter1Cutoff, 0.30f, false, true } },
+                      { LP::pluck, LP::sine, LP::wobble, LP::stepBass } });
+
+    // 15. Future House Slap
+    list.push_back (
+        { "Future House Slap",
+          "House & Garage",
+          { { "oscA_table", 16.0f },   { "oscA_wtPos", 0.52f },  { "oscA_unison", 5.0f },
+            { "oscA_detune", 0.16f },  { "oscA_oct", -1.0f },    { "oscB_table", 13.0f },
+            { "oscB_level", 0.58f },   { "sub_level", 0.70f },   { "noise_on", 1.0f },
+            { "noise_type", 5.0f },    { "noise_level", 0.35f }, { "flt1_type", static_cast<float> (FT::lp24) },
+            { "flt1_cutoff", 240.0f }, { "flt1_res", 0.30f },    { "env1_dec", 0.34f },
+            { "env1_sus", 0.15f },     { "env2_dec", 0.19f },    { "env2_sus", 0.05f },
+            { "fx_distDrive", 0.38f }, { "fx_ottDepth", 0.58f } },
+          { { MS::env2, MD::filter1Cutoff, 0.65f, false, true }, { MS::env3, MD::oscAPitch, 0.22f, false, true } },
+          { LP::pluck, LP::sawDown, LP::wobble, LP::neuroGate } });
+
+    // 16. Pure Phase-Locked Sub
+    list.push_back ({ "Pure Phase-Locked Sub",
+                      "Clean Subs",
+                      { { "oscA_on", 0.0f },
+                        { "oscB_on", 0.0f },
+                        { "sub_on", 1.0f },
+                        { "sub_shape", 0.0f },
+                        { "sub_oct", -1.0f },
+                        { "sub_drive", 0.08f },
+                        { "sub_level", 0.92f },
+                        { "sub_direct", 1.0f },
+                        { "fx_distOn", 0.0f },
+                        { "fx_ottOn", 0.0f },
+                        { "voice_glide", 0.035f },
+                        { "env1_att", 0.004f },
+                        { "env1_sus", 1.0f },
+                        { "env1_rel", 0.06f } },
+                      { { MS::macro1, MD::subDrive, 0.65f, false, true } },
+                      { LP::sine, LP::triangle, LP::pluck, LP::wobble } });
+
+    // 17. Warm 808 Boom
+    list.push_back (
+        { "Warm 808 Boom",
+          "Clean Subs",
+          { { "oscA_table", 20.0f },   { "oscA_wtPos", 0.32f },
+            { "oscA_unison", 1.0f },   { "oscA_oct", -1.0f },
+            { "oscA_level", 0.72f },   { "oscB_on", 0.0f },
+            { "sub_shape", 5.0f },     { "sub_level", 0.78f },
+            { "sub_drive", 0.28f },    { "flt1_type", static_cast<float> (FT::lp24) },
+            { "flt1_cutoff", 320.0f }, { "env1_att", 0.002f },
+            { "env1_dec", 1.25f },     { "env1_sus", 0.0f },
+            { "env1_rel", 0.25f },     { "env3_dec", 0.045f },
+            { "env3_sus", 0.0f },      { "fx_distDrive", 0.32f },
+            { "fx_distMix", 0.45f },   { "fx_ottDepth", 0.22f },
+            { "fx_eqLow", 3.5f } },
+          { { MS::env3, MD::oscAPitch, 0.65f, false, true }, { MS::macro1, MD::distDrive, 0.55f, false, true } },
+          { LP::pluck, LP::sine, LP::sawDown, LP::wobble } });
+
+    // 18. Analog Moog Fat
+    list.push_back ({ "Analog Moog Fat",
+                      "Clean Subs",
+                      { { "oscA_table", 1.0f },
+                        { "oscA_wtPos", 0.72f },
+                        { "oscA_unison", 3.0f },
+                        { "oscA_detune", 0.11f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_table", 1.0f },
+                        { "oscB_wtPos", 0.85f },
+                        { "oscB_oct", -1.0f },
+                        { "oscB_fine", 9.0f },
+                        { "oscB_level", 0.72f },
+                        { "sub_shape", 1.0f },
+                        { "sub_level", 0.55f },
+                        { "flt1_type", static_cast<float> (FT::lp24) },
+                        { "flt1_cutoff", 340.0f },
+                        { "flt1_res", 0.26f },
+                        { "flt1_drive", 0.32f },
+                        { "env2_dec", 0.38f },
+                        { "env2_sus", 0.22f },
+                        { "fx_distDrive", 0.22f },
+                        { "fx_ottDepth", 0.20f } },
+                      { { MS::env2, MD::filter1Cutoff, 0.48f, false, true },
+                        { MS::macro1, MD::filter1Cutoff, 0.55f, false, true } },
+                      { LP::sine, LP::triangle, LP::pluck, LP::wobble } });
+
+    // 19. Jump-Up Frog
+    list.push_back ({ "Jump-Up Frog",
+                      "Neuro & DnB",
+                      { { "oscA_table", 5.0f },
+                        { "oscA_wtPos", 0.55f },
+                        { "oscA_warpMode", static_cast<float> (WM::sync) },
+                        { "oscA_warp", 0.35f },
+                        { "oscA_unison", 2.0f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_table", 12.0f },
+                        { "oscB_oct", 1.0f },
+                        { "oscB_level", 0.45f },
+                        { "sub_level", 0.72f },
+                        { "flt1_type", static_cast<float> (FT::bp24) },
+                        { "flt1_cutoff", 480.0f },
+                        { "flt1_res", 0.70f },
+                        { "fx_distDrive", 0.60f },
+                        { "fx_ottDepth", 0.75f },
+                        { "lfo1_sync", 10.0f } },
+                      { { MS::lfo1, MD::filter1Cutoff, 0.55f, false, true },
+                        { MS::lfo1, MD::oscAWarp, 0.45f, false, true },
+                        { MS::lfo1, MD::oscAPitch, 0.16f, false, true } },
+                      { LP::wobble, LP::pluck, LP::stepBass, LP::neuroGate } });
+
+    // 20. Roller Pluck DnB
+    list.push_back (
+        { "Roller Pluck DnB",
+          "Neuro & DnB",
+          { { "oscA_table", 16.0f },
+            { "oscA_wtPos", 0.35f },
+            { "oscA_unison", 4.0f },
+            { "oscA_detune", 0.15f },
+            { "oscA_oct", -1.0f },
+            { "oscB_table", 8.0f },
+            { "oscB_level", 0.65f },
+            { "sub_level", 0.78f },
+            { "flt1_type", static_cast<float> (FT::lp24) },
+            { "flt1_cutoff", 260.0f },
+            { "flt1_res", 0.34f },
+            { "env1_dec", 0.28f },
+            { "env1_sus", 0.12f },
+            { "env2_dec", 0.16f },
+            { "env2_sus", 0.0f },
+            { "fx_distDrive", 0.40f },
+            { "fx_ottDepth", 0.58f } },
+          { { MS::env2, MD::filter1Cutoff, 0.62f, false, true }, { MS::env2, MD::oscAWtPos, 0.40f, false, true } },
+          { LP::pluck, LP::sawDown, LP::wobble, LP::neuroGate } });
+
+    // 21. Techstep Notch
+    list.push_back (
+        { "Techstep Notch",
+          "Neuro & DnB",
+          { { "oscA_table", 2.0f },
+            { "oscA_wtPos", 0.65f },
+            { "oscA_unison", 8.0f },
+            { "oscA_detune", 0.30f },
+            { "oscA_oct", -1.0f },
+            { "oscB_table", 13.0f },
+            { "oscB_level", 0.65f },
+            { "sub_level", 0.72f },
+            { "flt1_type", static_cast<float> (FT::notch) },
+            { "flt1_cutoff", 540.0f },
+            { "flt1_res", 0.76f },
+            { "flt2_on", 1.0f },
+            { "flt2_type", static_cast<float> (FT::allpassPhaser) },
+            { "flt2_cutoff", 880.0f },
+            { "flt2_res", 0.62f },
+            { "fx_distDrive", 0.50f },
+            { "fx_ottDepth", 0.62f },
+            { "lfo1_sync", 5.0f } },
+          { { MS::lfo1, MD::filter1Cutoff, 0.58f, true, true }, { MS::lfo2, MD::filter2Cutoff, 0.45f, true, true } },
+          { LP::triangle, LP::sine, LP::wobble, LP::neuroGate } });
+
+    // 22. Filthy OTT Growl
+    list.push_back ({ "Filthy OTT Growl",
+                      "Dubstep",
+                      { { "oscA_table", 3.0f },
+                        { "oscA_wtPos", 0.40f },
+                        { "oscA_warpMode", static_cast<float> (WM::mirror) },
+                        { "oscA_warp", 0.40f },
+                        { "oscA_unison", 5.0f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_table", 5.0f },
+                        { "oscB_level", 0.70f },
+                        { "sub_level", 0.75f },
+                        { "flt1_type", static_cast<float> (FT::lp24) },
+                        { "flt1_cutoff", 320.0f },
+                        { "flt1_res", 0.55f },
+                        { "flt1_drive", 0.65f },
+                        { "fx_distMode", static_cast<float> (DM::asymFuzz) },
+                        { "fx_distDrive", 0.72f },
+                        { "fx_distMix", 0.75f },
+                        { "fx_ottDepth", 0.85f },
+                        { "fx_ottHigh", 3.0f },
+                        { "lfo1_sync", 7.0f } },
+                      { { MS::lfo1, MD::filter1Cutoff, 0.65f, false, true },
+                        { MS::lfo1, MD::oscAWarp, 0.45f, false, true },
+                        { MS::lfo1, MD::oscBWtPos, 0.55f, false, true } },
+                      { LP::wobble, LP::neuroGate, LP::pluck, LP::stepBass } });
+
+    // 23. Laser Bass Zap
+    list.push_back (
+        { "Laser Bass Zap",
+          "Dubstep",
+          { { "oscA_table", 0.0f },
+            { "oscA_wtPos", 0.50f },
+            { "oscA_warpMode", static_cast<float> (WM::fmSub) },
+            { "oscA_warp", 0.52f },
+            { "oscA_unison", 1.0f },
+            { "oscA_oct", -1.0f },
+            { "oscB_on", 0.0f },
+            { "sub_level", 0.72f },
+            { "flt1_type", static_cast<float> (FT::lp24) },
+            { "flt1_cutoff", 1600.0f },
+            { "env3_dec", 0.09f },
+            { "env3_sus", 0.0f },
+            { "fx_distDrive", 0.45f },
+            { "fx_ottDepth", 0.60f },
+            { "fx_spaceOn", 1.0f },
+            { "fx_spaceMix", 0.22f } },
+          { { MS::env3, MD::oscAPitch, 0.85f, false, true }, { MS::env3, MD::oscAWarp, 0.42f, false, true } },
+          { LP::pluck, LP::sawDown, LP::wobble, LP::sine } });
+
+    // 24. Dark Arp Saw
+    list.push_back ({ "Dark Arp Saw",
+                      "Techno & Acid",
+                      { { "oscA_table", 18.0f },
+                        { "oscA_wtPos", 0.35f },
+                        { "oscA_unison", 5.0f },
+                        { "oscA_detune", 0.14f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_table", 0.0f },
+                        { "oscB_wtPos", 0.50f },
+                        { "oscB_oct", 0.0f },
+                        { "oscB_level", 0.45f },
+                        { "sub_level", 0.60f },
+                        { "flt1_type", static_cast<float> (FT::lp24) },
+                        { "flt1_cutoff", 220.0f },
+                        { "flt1_res", 0.35f },
+                        { "env1_dec", 0.24f },
+                        { "env1_sus", 0.08f },
+                        { "env2_dec", 0.18f },
+                        { "env2_sus", 0.0f },
+                        { "fx_distDrive", 0.30f },
+                        { "fx_ottDepth", 0.35f },
+                        { "fx_spaceOn", 1.0f },
+                        { "fx_spaceMix", 0.18f } },
+                      { { MS::env2, MD::filter1Cutoff, 0.64f, false, true },
+                        { MS::macro1, MD::filter1Cutoff, 0.48f, false, true } },
+                      { LP::pluck, LP::sawDown, LP::sine, LP::wobble } });
+
+    // 25. Rave Hoover
+    list.push_back (
+        { "Rave Hoover",
+          "Techno & Acid",
+          { { "oscA_table", 21.0f },
+            { "oscA_wtPos", 0.55f },
+            { "oscA_unison", 9.0f },
+            { "oscA_detune", 0.38f },
+            { "oscA_oct", -1.0f },
+            { "oscB_table", 13.0f },
+            { "oscB_unison", 5.0f },
+            { "oscB_detune", 0.25f },
+            { "oscB_level", 0.60f },
+            { "sub_level", 0.65f },
+            { "flt1_type", static_cast<float> (FT::lp12) },
+            { "flt1_cutoff", 2200.0f },
+            { "fx_chorusOn", 1.0f },
+            { "fx_chorusDepth", 0.72f },
+            { "fx_chorusMix", 0.48f },
+            { "fx_distDrive", 0.36f },
+            { "fx_ottDepth", 0.52f },
+            { "voice_glide", 0.09f } },
+          { { MS::lfo1, MD::oscAPitch, 0.08f, true, true }, { MS::lfo1, MD::oscAWtPos, 0.40f, false, true } },
+          { LP::sine, LP::triangle, LP::wobble, LP::pluck } });
+
+    // 26. Electro Slap
+    list.push_back (
+        { "Electro Slap",
+          "House & Garage",
+          { { "oscA_table", 22.0f },
+            { "oscA_wtPos", 0.45f },
+            { "oscA_warpMode", static_cast<float> (WM::quantize) },
+            { "oscA_warp", 0.25f },
+            { "oscA_unison", 3.0f },
+            { "oscA_oct", -1.0f },
+            { "oscB_table", 0.0f },
+            { "oscB_wtPos", 0.75f },
+            { "oscB_level", 0.45f },
+            { "sub_level", 0.68f },
+            { "flt1_type", static_cast<float> (FT::lp24) },
+            { "flt1_cutoff", 380.0f },
+            { "flt1_res", 0.38f },
+            { "env1_dec", 0.30f },
+            { "env1_sus", 0.20f },
+            { "env2_dec", 0.18f },
+            { "fx_distDrive", 0.42f },
+            { "fx_ottDepth", 0.55f } },
+          { { MS::env2, MD::filter1Cutoff, 0.58f, false, true }, { MS::env2, MD::oscAWarp, 0.35f, false, true } },
+          { LP::pluck, LP::stepBass, LP::wobble, LP::sawDown } });
+
+    // 27. Sub Drop Cinematic
+    list.push_back (
+        { "Sub Drop Cinematic",
+          "Clean Subs",
+          { { "oscA_table", 8.0f },    { "oscA_wtPos", 0.45f },
+            { "oscA_unison", 3.0f },   { "oscA_detune", 0.12f },
+            { "oscA_oct", -1.0f },     { "oscB_table", 23.0f },
+            { "oscB_level", 0.22f },   { "sub_shape", 5.0f },
+            { "sub_level", 0.88f },    { "flt1_type", static_cast<float> (FT::lp24) },
+            { "flt1_cutoff", 420.0f }, { "env1_att", 0.008f },
+            { "env1_dec", 2.4f },      { "env1_sus", 0.15f },
+            { "env1_rel", 0.55f },     { "env3_dec", 1.8f },
+            { "env3_sus", 0.0f },      { "fx_distDrive", 0.26f },
+            { "fx_spaceOn", 1.0f },    { "fx_spaceMix", 0.25f } },
+          { { MS::env3, MD::oscAPitch, 0.50f, false, true }, { MS::env3, MD::filter1Cutoff, 0.45f, false, true } },
+          { LP::sawDown, LP::sine, LP::pluck, LP::wobble } });
+
+    // 28. Neuro Stepper (Gated Rhythmic Bass)
+    list.push_back ({ "Neuro Stepper",
+                      "Neuro & DnB",
+                      { { "oscA_table", 3.0f },
+                        { "oscA_wtPos", 0.52f },
+                        { "oscA_unison", 6.0f },
+                        { "oscA_detune", 0.24f },
+                        { "oscA_oct", -1.0f },
+                        { "oscB_table", 6.0f },
+                        { "oscB_level", 0.58f },
+                        { "sub_level", 0.72f },
+                        { "flt1_type", static_cast<float> (FT::lp24) },
+                        { "flt1_cutoff", 220.0f },
+                        { "flt1_res", 0.42f },
+                        { "lfo1_sync", 7.0f },
+                        { "fx_distDrive", 0.52f },
+                        { "fx_ottDepth", 0.65f },
+                        { "fx_phaserOn", 1.0f },
+                        { "fx_phaserMix", 0.30f } },
+                      { { MS::lfo1, MD::filter1Cutoff, 0.64f, false, true },
+                        { MS::lfo1, MD::oscAWtPos, 0.45f, false, true },
+                        { MS::lfo1, MD::oscALevel, 0.28f, false, true } },
+                      { LP::neuroGate, LP::stepBass, LP::wobble, LP::pluck } });
+
+    return list;
+}
+} // namespace
+
+const std::vector<BassPreset>& factoryPresets()
+{
+    static const std::vector<BassPreset> presets = buildFactoryPresets();
+    return presets;
+}
+
+void resetToInit (juce::AudioProcessorValueTreeState& apvts, dsp::SynthEngine& engine)
+{
+    for (auto* p : apvts.processor.getParameters())
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
+            ranged->setValueNotifyingHost (ranged->getDefaultValue());
+
+    engine.getModMatrix().clearAll();
+    const std::array<dsp::LfoShapePreset, dsp::kNumLfos> defaults { dsp::LfoShapePreset::wobble,
+                                                                    dsp::LfoShapePreset::sawDown,
+                                                                    dsp::LfoShapePreset::pluck,
+                                                                    dsp::LfoShapePreset::neuroGate };
+    for (int i = 0; i < dsp::kNumLfos; ++i)
+        engine.setLfoShape (i, dsp::LfoShape::makePreset (defaults[static_cast<std::size_t> (i)]));
+}
+
+void applyPreset (const BassPreset& preset, juce::AudioProcessorValueTreeState& apvts, dsp::SynthEngine& engine)
+{
+    resetToInit (apvts, engine);
+    for (const auto& [id, value] : preset.params)
+        setParam (apvts, id, value);
+
+    for (std::size_t i = 0; i < preset.mods.size() && static_cast<int> (i) < dsp::kMaxModSlots; ++i)
+        engine.getModMatrix().setSlot (static_cast<int> (i), preset.mods[i]);
+
+    for (int l = 0; l < dsp::kNumLfos; ++l)
+        engine.setLfoShape (l, dsp::LfoShape::makePreset (preset.lfoShapes[static_cast<std::size_t> (l)]));
+}
+
+void randomizeBassPatch (juce::AudioProcessorValueTreeState& apvts, dsp::SynthEngine& engine, juce::Random& rng)
+{
+    resetToInit (apvts, engine);
+    const auto numTables = std::max (1, engine.getWavetableBank().getNumTables());
+    setParam (apvts, "oscA_table", static_cast<float> (rng.nextInt (numTables)));
+    setParam (apvts, "oscA_wtPos", rng.nextFloat());
+    setParam (apvts, "oscA_warpMode", static_cast<float> (rng.nextInt (static_cast<int> (dsp::WarpMode::count))));
+    setParam (apvts, "oscA_warp", rng.nextFloat() * 0.65f);
+    setParam (apvts, "oscA_unison", static_cast<float> (1 + rng.nextInt (8)));
+    setParam (apvts, "oscA_detune", 0.08f + rng.nextFloat() * 0.28f);
+    setParam (apvts, "oscA_oct", -1.0f);
+
+    setParam (apvts, "oscB_on", rng.nextBool() ? 1.0f : 0.0f);
+    setParam (apvts, "oscB_table", static_cast<float> (rng.nextInt (numTables)));
+    setParam (apvts, "oscB_wtPos", rng.nextFloat());
+    setParam (apvts, "oscB_level", 0.35f + rng.nextFloat() * 0.45f);
+
+    setParam (apvts, "sub_on", 1.0f);
+    setParam (apvts, "sub_shape", static_cast<float> (rng.nextInt (static_cast<int> (dsp::SubShape::count))));
+    setParam (apvts, "sub_level", 0.55f + rng.nextFloat() * 0.30f);
+
+    setParam (apvts, "flt1_type", static_cast<float> (rng.nextInt (static_cast<int> (dsp::FilterType::count))));
+    setParam (apvts, "flt1_cutoff", 180.0f + rng.nextFloat() * 1400.0f);
+    setParam (apvts, "flt1_res", 0.15f + rng.nextFloat() * 0.55f);
+    setParam (apvts, "flt1_drive", 0.15f + rng.nextFloat() * 0.45f);
+
+    setParam (apvts, "fx_distMode", static_cast<float> (rng.nextInt (static_cast<int> (dsp::DistMode::count))));
+    setParam (apvts, "fx_distDrive", 0.20f + rng.nextFloat() * 0.48f);
+    setParam (apvts, "fx_ottDepth", 0.25f + rng.nextFloat() * 0.50f);
+    setParam (apvts, "fx_chorusOn", rng.nextBool() ? 1.0f : 0.0f);
+    setParam (apvts, "fx_phaserOn", rng.nextBool() ? 1.0f : 0.0f);
+
+    const auto shape = static_cast<dsp::LfoShapePreset> (rng.nextInt (static_cast<int> (dsp::LfoShapePreset::count)));
+    engine.setLfoShape (0, dsp::LfoShape::makePreset (shape));
+    engine.getModMatrix().addOrUpdateConnection (dsp::ModSource::lfo1, dsp::ModDest::filter1Cutoff,
+                                                 0.25f + rng.nextFloat() * 0.45f, false);
+    engine.getModMatrix().addOrUpdateConnection (dsp::ModSource::lfo1, dsp::ModDest::oscAWtPos,
+                                                 0.20f + rng.nextFloat() * 0.45f, false);
+}
+} // namespace subforge::state

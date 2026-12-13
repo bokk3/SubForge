@@ -1,0 +1,220 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUILD_TYPE: Release
+  PLUGIN_NAME: SubForge
+  AU_SUBTYPE: Sbfg
+  AU_MANUFACTURER: Sfau
+  CLANG_FORMAT_VERSION: "21.1.8"
+
+jobs:
+  format:
+    name: clang-format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check formatting
+        run: |
+          files=$(git ls-files 'source/*.cpp' 'source/*.h' 'tests/*.cpp' 'tests/*.h')
+          pipx run "clang-format==${CLANG_FORMAT_VERSION}" --dry-run --Werror $files
+
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            configure: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+          - name: macOS
+            os: macos-latest
+            configure: -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
+    runs-on: ${{ matrix.os }}
+    env:
+      RELEASE_BUILD: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ccache-${{ matrix.name }}-${{ env.RELEASE_BUILD == 'true' && 'release' || 'dev' }}
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DSUBFORGE_LTO=${{ env.RELEASE_BUILD == 'true' && 'ON' || 'OFF' }} \
+            ${{ runner.os == 'macOS' && env.RELEASE_BUILD != 'true' && '-DCMAKE_OSX_ARCHITECTURES=arm64' || '' }} \
+            ${{ matrix.configure }}
+
+      - name: Build
+        run: cmake --build build --config ${{ env.BUILD_TYPE }}
+
+      - name: Unit tests
+        run: ctest --test-dir build -C ${{ env.BUILD_TYPE }} --output-on-failure --parallel 4
+
+      - name: pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/download/v1.0.3/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          .\pluginval\pluginval.exe --strictness-level 10 --skip-gui-tests --validate "build\${{ env.PLUGIN_NAME }}_artefacts\${{ env.BUILD_TYPE }}\VST3\${{ env.PLUGIN_NAME }}.vst3"
+
+      - name: pluginval + auval (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          curl -fsSL https://github.com/Tracktion/pluginval/releases/download/v1.0.3/pluginval_macOS.zip -o pluginval.zip
+          unzip -q pluginval.zip -d pluginval
+          PV=pluginval/pluginval.app/Contents/MacOS/pluginval
+          "$PV" --strictness-level 10 --skip-gui-tests --validate "build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/VST3/${{ env.PLUGIN_NAME }}.vst3"
+          "$PV" --strictness-level 10 --skip-gui-tests --validate "build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/AU/${{ env.PLUGIN_NAME }}.component"
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/AU/${{ env.PLUGIN_NAME }}.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu ${{ env.AU_SUBTYPE }} ${{ env.AU_MANUFACTURER }}
+
+      - name: Package Windows installer (release tags)
+        if: runner.os == 'Windows' && env.RELEASE_BUILD == 'true'
+        shell: pwsh
+        env:
+          WIN_CERT_PFX_BASE64: ${{ secrets.WIN_CERT_PFX_BASE64 }}
+          WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          $root = (Get-Location).Path
+          $pfxPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          $canSign = -not [string]::IsNullOrEmpty($env:WIN_CERT_PFX_BASE64) -and -not [string]::IsNullOrEmpty($env:WIN_CERT_PASSWORD)
+          if ($canSign) {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WIN_CERT_PFX_BASE64))
+            foreach ($bin in @(
+              "build\${{ env.PLUGIN_NAME }}_artefacts\${{ env.BUILD_TYPE }}\VST3\${{ env.PLUGIN_NAME }}.vst3\Contents\x86_64-win\${{ env.PLUGIN_NAME }}.vst3",
+              "build\${{ env.PLUGIN_NAME }}_artefacts\${{ env.BUILD_TYPE }}\Standalone\${{ env.PLUGIN_NAME }}.exe"
+            )) {
+              if (Test-Path $bin) {
+                signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfxPath /p $env:WIN_CERT_PASSWORD $bin
+              }
+            }
+          }
+          iscc "/DAppVersion=$version" "/DBuildDir=$root\build" "/DRepoRoot=$root" "/DOutputDir=$root\dist" packaging\windows\SubForge.iss
+          if ($canSign) {
+            Get-ChildItem dist\*.exe | ForEach-Object {
+              signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfxPath /p $env:WIN_CERT_PASSWORD $_.FullName
+            }
+            Remove-Item -Force $pfxPath
+          }
+
+      - name: Package macOS installer (release tags)
+        if: runner.os == 'macOS' && env.RELEASE_BUILD == 'true'
+        env:
+          APPLE_APP_CERT: ${{ secrets.APPLE_APP_CERT }}
+          APPLE_APP_CERT_P12_BASE64: ${{ secrets.APPLE_APP_CERT_P12_BASE64 }}
+          APPLE_APP_CERT_PASSWORD: ${{ secrets.APPLE_APP_CERT_PASSWORD }}
+          APPLE_INSTALLER_CERT: ${{ secrets.APPLE_INSTALLER_CERT }}
+          APPLE_INSTALLER_CERT_P12_BASE64: ${{ secrets.APPLE_INSTALLER_CERT_P12_BASE64 }}
+          APPLE_INSTALLER_CERT_PASSWORD: ${{ secrets.APPLE_INSTALLER_CERT_PASSWORD }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          KEYCHAIN="${RUNNER_TEMP}/build.keychain-db"
+          KEYCHAIN_PASS="subforge-ci-temp"
+          if [[ -n "${APPLE_APP_CERT_P12_BASE64:-}" || -n "${APPLE_INSTALLER_CERT_P12_BASE64:-}" ]]; then
+            security create-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN}"
+            security set-keychain-settings -lut 21600 "${KEYCHAIN}"
+            security unlock-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN}"
+            security list-keychains -d user -s "${KEYCHAIN}" login.keychain-db
+            security default-keychain -d user -s "${KEYCHAIN}"
+            if [[ -n "${APPLE_APP_CERT_P12_BASE64:-}" ]]; then
+              printf '%s' "${APPLE_APP_CERT_P12_BASE64}" | tr -d '[:space:]' | base64 --decode > "${RUNNER_TEMP}/app.p12"
+              security import "${RUNNER_TEMP}/app.p12" -P "${APPLE_APP_CERT_PASSWORD:-}" -A -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/security -t cert -f pkcs12 -k "${KEYCHAIN}"
+            fi
+            if [[ -n "${APPLE_INSTALLER_CERT_P12_BASE64:-}" ]]; then
+              printf '%s' "${APPLE_INSTALLER_CERT_P12_BASE64}" | tr -d '[:space:]' | base64 --decode > "${RUNNER_TEMP}/installer.p12"
+              security import "${RUNNER_TEMP}/installer.p12" -P "${APPLE_INSTALLER_CERT_PASSWORD:-}" -A -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/security -t cert -f pkcs12 -k "${KEYCHAIN}"
+            fi
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASS}" "${KEYCHAIN}"
+            export APPLE_KEYCHAIN="${KEYCHAIN}"
+          fi
+          if [[ -n "${APPLE_NOTARY_KEY_BASE64:-}" ]]; then
+            printf '%s' "${APPLE_NOTARY_KEY_BASE64}" | tr -d '[:space:]' | base64 --decode > "${RUNNER_TEMP}/notary.p8"
+            export APPLE_NOTARY_KEY="${RUNNER_TEMP}/notary.p8"
+          fi
+          chmod +x packaging/macos/build_pkg.sh
+          packaging/macos/build_pkg.sh "${VERSION}" build dist
+
+      - name: Upload artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PLUGIN_NAME }}-${{ matrix.name }}
+          path: |
+            build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/VST3
+            build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/AU
+            build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/Standalone
+            dist
+          if-no-files-found: ignore
+
+  release:
+    name: Publish GitHub Release
+    needs: [format, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.PLUGIN_NAME }}-Windows
+          path: release-win
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.PLUGIN_NAME }}-macOS
+          path: release-mac
+      - name: Assemble release assets and notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          find release-win release-mac -type f \( -name '*.exe' -o -name '*.pkg' \) -path '*/dist/*' -exec cp {} release-assets/ \;
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          VERSION="${GITHUB_REF_NAME#v}"
+          python3 - "${VERSION}" <<'PY' > release-notes.md
+          import re, sys
+          ver = sys.argv[1]
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          m = re.search(rf"^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
+          print(m.group(1).strip() if (m and m.group(1).strip()) else f"Release {ver}. See CHANGELOG.md.")
+          PY
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          PRERELEASE_FLAG=""
+          [[ "${TAG}" == *-* ]] && PRERELEASE_FLAG="--prerelease"
+          gh release create "${TAG}" release-assets/* --title "SubForge ${TAG}" --notes-file release-notes.md ${PRERELEASE_FLAG}
