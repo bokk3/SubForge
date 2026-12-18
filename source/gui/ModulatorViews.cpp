@@ -36,8 +36,7 @@ float evalCurve (float t, float curve) noexcept
 
 // =====================================================================================================================
 EnvelopeView::EnvelopeView (juce::AudioProcessorValueTreeState& apvts, dsp::ModMatrix& modMatrix)
-    : state (apvts)
-    , matrix (modMatrix)
+    : matrix (modMatrix)
 {
     const std::array<juce::String, 3> names { "ENV 1", "ENV 2", "ENV 3" };
     const std::array<dsp::ModSource, 3> sources { dsp::ModSource::env1, dsp::ModSource::env2, dsp::ModSource::env3 };
@@ -234,8 +233,7 @@ void EnvelopeView::paint (juce::Graphics& g)
 
 // =====================================================================================================================
 LfoEditorView::LfoEditorView (juce::AudioProcessorValueTreeState& apvts, dsp::SynthEngine& synthEngine)
-    : state (apvts)
-    , engine (synthEngine)
+    : engine (synthEngine)
 {
     const std::array<juce::String, 6> names { "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6" };
     const std::array<dsp::ModSource, 6> sources { dsp::ModSource::lfo1, dsp::ModSource::lfo2, dsp::ModSource::lfo3,

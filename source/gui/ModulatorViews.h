@@ -29,7 +29,6 @@ public:
 private:
     void selectEnv (int idx);
 
-    juce::AudioProcessorValueTreeState& state;
     dsp::ModMatrix& matrix;
     int selected = 0;
     juce::Rectangle<float> graphBounds;
@@ -75,7 +74,6 @@ private:
     juce::Point<float> nodeToScreen (const dsp::LfoNode& n) const noexcept;
     void commitShape (const dsp::LfoShape& shape);
 
-    juce::AudioProcessorValueTreeState& state;
     dsp::SynthEngine& engine;
     int selected = 0;
     int draggedNode = -1;

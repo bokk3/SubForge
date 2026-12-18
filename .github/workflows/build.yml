@@ -60,12 +60,7 @@ jobs:
           key: ccache-${{ matrix.name }}-${{ env.RELEASE_BUILD == 'true' && 'release' || 'dev' }}
 
       - name: Configure
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DSUBFORGE_LTO=${{ env.RELEASE_BUILD == 'true' && 'ON' || 'OFF' }} \
-            ${{ runner.os == 'macOS' && env.RELEASE_BUILD != 'true' && '-DCMAKE_OSX_ARCHITECTURES=arm64' || '' }} \
-            ${{ matrix.configure }}
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DSUBFORGE_LTO=${{ env.RELEASE_BUILD == 'true' && 'ON' || 'OFF' }} ${{ runner.os == 'macOS' && env.RELEASE_BUILD != 'true' && '-DCMAKE_OSX_ARCHITECTURES=arm64' || '' }} ${{ matrix.configure }}
 
       - name: Build
         run: cmake --build build --config ${{ env.BUILD_TYPE }}
