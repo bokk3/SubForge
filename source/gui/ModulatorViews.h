@@ -94,7 +94,7 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAtt;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> syncAtt;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bipolarAtt;
-        std::unique_ptr<ModKnob> rate, smooth, phase;
+        std::unique_ptr<ModKnob> rate, smooth, phase, delay, rise;
     };
     std::array<LfoControlSet, dsp::kNumLfos> sets;
 };

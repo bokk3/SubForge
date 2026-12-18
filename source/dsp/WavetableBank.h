@@ -87,18 +87,22 @@ class WavetableBank
 public:
     WavetableBank();
 
-    int getNumTables() const noexcept { return static_cast<int> (tables.size()); }
+    int getNumTables() const noexcept;
     WavetablePtr getTable (int index) const noexcept;
     juce::StringArray getTableNames() const;
 
     // Imports a Serum/Vital-compatible .wav (2048-sample frames, up to 256 frames) and appends it to the bank.
     juce::Result importWavFile (const juce::File& file, int& outIndex);
 
+    // Adds or updates a custom user/edited wavetable by name (returns its bank index).
+    int addOrReplaceCustomTable (WavetablePtr table);
+
     // Builds band-limited mip-map pyramid from raw [numFrames][kTableSize] float data.
     static WavetablePtr buildFromFrames (const juce::String& name, const juce::String& category,
                                          const std::vector<std::array<float, kTableSize>>& frames);
 
 private:
+    mutable juce::SpinLock tablesLock;
     std::vector<WavetablePtr> tables;
 };
 } // namespace subforge::dsp

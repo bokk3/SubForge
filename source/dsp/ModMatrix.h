@@ -9,7 +9,7 @@
 
 namespace subforge::dsp
 {
-inline constexpr int kMaxModSlots = 32;
+inline constexpr int kMaxModSlots = 64;
 
 enum class ModSource : std::uint8_t
 {
@@ -21,12 +21,18 @@ enum class ModSource : std::uint8_t
     lfo2,
     lfo3,
     lfo4,
+    lfo5,
+    lfo6,
+    random1,
+    random2,
     macro1,
     macro2,
     macro3,
     macro4,
     velocity,
     modWheel,
+    aftertouch,
+    pitchBend,
     keytrack,
     chaos,
     count
@@ -37,16 +43,25 @@ enum class ModDest : std::uint8_t
     none = 0,
     oscAWtPos,
     oscAWarp,
+    oscASpectral,
     oscADetune,
     oscALevel,
     oscAPitch,
     oscAPan,
     oscBWtPos,
     oscBWarp,
+    oscBSpectral,
     oscBDetune,
     oscBLevel,
     oscBPitch,
     oscBPan,
+    oscCWtPos,
+    oscCWarp,
+    oscCSpectral,
+    oscCDetune,
+    oscCLevel,
+    oscCPitch,
+    oscCPan,
     subLevel,
     subDrive,
     noiseLevel,
@@ -54,15 +69,23 @@ enum class ModDest : std::uint8_t
     filter1Res,
     filter1Drive,
     filter1Morph,
+    filter1Pan,
     filter2Cutoff,
     filter2Res,
     filter2Drive,
     filter2Morph,
+    filter2Pan,
+    lfo1Rate,
+    lfo2Rate,
     distDrive,
     ottDepth,
     chorusMix,
+    flangerMix,
     phaserMix,
-    spaceMix,
+    delayMix,
+    reverbMix,
+    fxFilterCutoff,
+    globalPitch,
     masterGain,
     count
 };
@@ -80,12 +103,15 @@ struct ModSlot
     float amount = 0.0f; // -1..+1
     bool bipolar = false;
     bool enabled = true;
+    ModSource auxSource = ModSource::none; // Serum AUX SRC multiplicative depth scaler!
+    float curve = 0.0f;                    // -1..+1 Vital/Serum remap curve
+    bool stereo = false;                   // Vital stereo mod (L/R opposite modulation)
 };
 
 using ModSourceValues = std::array<float, static_cast<std::size_t> (ModSource::count)>;
 using ModDestOffsets = std::array<float, static_cast<std::size_t> (ModDest::count)>;
 
-// Lock-free double-buffered modulation routing matrix + live GUI telemetry.
+// Lock-free double-buffered 64-slot modulation matrix with Aux Source, Curve, Stereo Mod & live GUI telemetry.
 class ModMatrix
 {
 public:
@@ -106,7 +132,7 @@ public:
     juce::ValueTree toValueTree() const;
     void fromValueTree (const juce::ValueTree& tree);
 
-    // Live UI feedback: audio thread stores latest voice modulation offsets for glowing knob rings!
+    // Live UI telemetry for 60 FPS glowing knob rings and source pills.
     void publishTelemetry (const ModDestOffsets& offsets, const ModSourceValues& sources) noexcept;
     float getDestModulation (ModDest dst) const noexcept;
     float getSourceLevel (ModSource src) const noexcept;

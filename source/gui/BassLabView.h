@@ -14,10 +14,10 @@
 
 namespace subforge
 {
-// Bass Lab Performance Dashboard:
+// Bass Lab Performance & Preset Studio:
 // - 4 Large Neon Performance Macro Dials
 // - Full-size Live Oscilloscope + FFT Spectrum Analyzer
-// - Categorized 28-Preset Studio Bass Browser + Instant Bass Randomizer & Init
+// - Searchable 40-Preset Studio Bank + Save/Load .sfpreset + Instant Randomizer & Init
 class BassLabView final : public juce::Component
 {
 public:
@@ -44,6 +44,10 @@ private:
 
     juce::TextButton randomizeBtn { "RANDOMIZE BASS" };
     juce::TextButton initBtn { "INIT PATCH" };
+    juce::TextButton savePresetBtn { "SAVE" };
+    juce::TextButton loadPresetBtn { "LOAD" };
+    juce::TextEditor searchBox;
+    std::unique_ptr<juce::FileChooser> fileChooser;
 
     std::vector<std::unique_ptr<juce::TextButton>> categoryButtons;
     std::vector<std::unique_ptr<juce::TextButton>> presetButtons;

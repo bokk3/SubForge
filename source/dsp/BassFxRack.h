@@ -1,5 +1,8 @@
 #pragma once
 
+#include "dsp/Filter.h"
+#include "dsp/Modulators.h"
+
 #include <juce_core/juce_core.h>
 
 #include <array>
@@ -9,6 +12,51 @@
 
 namespace subforge::dsp
 {
+inline constexpr int kNumFxSlots = 9;
+
+// Reorderable 9-Module Serum 1 + Vital FX Rack!
+enum class FxSlotId : std::uint8_t
+{
+    distortion = 0,
+    ott,
+    hyperDimension,
+    flanger,
+    phaser,
+    delay,
+    reverb,
+    eq,
+    fxFilter,
+    count
+};
+
+inline juce::String fxSlotName (FxSlotId id)
+{
+    switch (id)
+    {
+        case FxSlotId::distortion:
+            return "DISTORTION";
+        case FxSlotId::ott:
+            return "OTT COMP";
+        case FxSlotId::hyperDimension:
+            return "HYPER / DIM";
+        case FxSlotId::flanger:
+            return "FLANGER";
+        case FxSlotId::phaser:
+            return "PHASER";
+        case FxSlotId::delay:
+            return "DELAY";
+        case FxSlotId::reverb:
+            return "REVERB";
+        case FxSlotId::eq:
+            return "EQ + MONO";
+        case FxSlotId::fxFilter:
+            return "FX FILTER";
+        case FxSlotId::count:
+            break;
+    }
+    return "FX";
+}
+
 enum class DistMode : std::uint8_t
 {
     softTube = 0,
@@ -17,63 +65,110 @@ enum class DistMode : std::uint8_t
     asymFuzz,
     diodeRectify,
     bitCrush,
+    downsample,
+    zeroSquare,
+    tapeSat,
+    linearFold,
     count
 };
 
 inline juce::StringArray distModeNames()
 {
-    return { "Soft Tube", "Hard Clip", "Sine Fold", "Asym Fuzz", "Diode", "Bitcrush" };
+    return { "Soft Tube", "Hard Clip",  "Sine Fold", "Asym Fuzz", "Diode",
+             "Bitcrush",  "Downsample", "Zero Sqr",  "Tape Sat",  "Lin Fold" };
+}
+
+enum class DelayMode : std::uint8_t
+{
+    normal = 0,
+    pingPong,
+    midSide,
+    count
+};
+
+inline juce::StringArray delayModeNames()
+{
+    return { "Stereo", "Ping-Pong", "Mid-Side" };
 }
 
 struct FxParams
 {
-    // 1. Distortion
+    // Dynamic signal-chain order (Serum / Vital drag-to-reorder!)
+    std::array<FxSlotId, kNumFxSlots> order { FxSlotId::distortion, FxSlotId::ott,    FxSlotId::hyperDimension,
+                                              FxSlotId::flanger,    FxSlotId::phaser, FxSlotId::delay,
+                                              FxSlotId::reverb,     FxSlotId::eq,     FxSlotId::fxFilter };
+
+    // 1. Distortion (10 modes + Pre/Post Filter)
     bool distOn = true;
     DistMode distMode = DistMode::softTube;
-    float distDrive = 0.25f; // 0..1
-    float distTone = 0.65f;  // 0..1
-    float distMix = 0.45f;   // 0..1
+    float distDrive = 0.25f;
+    float distTone = 0.72f;
+    float distMix = 0.45f;
+    bool distPreFilter = false; // false = Post-filter, true = Pre-filter (Serum!)
 
     // 2. Multiband OTT Compressor
     bool ottOn = true;
-    float ottDepth = 0.35f;  // 0..1
-    float ottTime = 0.35f;   // 0..1
-    float ottLowGain = 0.0f; // -12..+12 dB
+    float ottDepth = 0.35f;
+    float ottTime = 0.35f;
+    float ottLowGain = 0.0f;
     float ottMidGain = 0.0f;
     float ottHighGain = 0.0f;
 
-    // 3. Bass-Safe Hyper / Dimension Chorus
+    // 3. Hyper / Dimension (Serum iconic unison detune + stereo dimension expander!)
     bool chorusOn = false;
-    float chorusRate = 0.65f;  // Hz
-    float chorusDepth = 0.45f; // 0..1
-    float chorusMix = 0.30f;   // 0..1
+    float chorusRate = 0.65f;
+    float chorusDepth = 0.45f;
+    float chorusMix = 0.30f;
+    float dimSize = 0.35f; // Dimension expander size
+    float dimMix = 0.25f;  // Dimension expander mix
 
-    // 4. 6-Stage Phaser / Flanger
+    // 4. Stereo Flanger
+    bool flangerOn = false;
+    float flangerRate = 0.45f;
+    float flangerDepth = 0.55f;
+    float flangerFeedback = 0.55f;
+    float flangerPhase = 0.25f;
+    float flangerMix = 0.40f;
+
+    // 5. 8-Stage Stereo Phaser
     bool phaserOn = false;
-    float phaserRate = 0.4f;  // Hz
-    float phaserDepth = 0.6f; // 0..1
+    float phaserRate = 0.40f;
+    float phaserDepth = 0.60f;
     float phaserFeedback = 0.55f;
-    float phaserMix = 0.4f;
+    float phaserMix = 0.40f;
 
-    // 5. Bass EQ + Sub-Safe Mono Maker
+    // 6. Tempo-Synced Stereo Delay (Normal / Ping-Pong / Mid-Side)
+    bool delayOn = false;
+    DelayMode delayMode = DelayMode::pingPong;
+    LfoSyncRate delaySyncL = LfoSyncRate::eighthDot;
+    LfoSyncRate delaySyncR = LfoSyncRate::quarter;
+    float delayFeedback = 0.42f;
+    float delayFilter = 0.65f;
+    float delayMix = 0.25f;
+
+    // 7. Studio 4-Line FDN Reverb (Plate/Hall)
+    bool reverbOn = false;
+    float reverbSize = 0.48f;
+    float reverbDecay = 0.50f;
+    float reverbPreDelay = 0.02f; // 0..0.15 s
+    float reverbDamp = 0.45f;
+    float reverbLowCut = 200.0f; // High-pass so reverb never muddies the sub!
+    float reverbMix = 0.22f;
+
+    // 8. 3-Band Parametric EQ + Sub-Safe Mono Maker + Output Limiter
     bool eqOn = true;
-    float eqLowDb = 1.5f;       // -12..+12 dB @ 80 Hz
-    float eqMidFreq = 650.0f;   // 150..4000 Hz
-    float eqMidDb = 0.0f;       // -12..+12 dB
-    float eqHighDb = 1.0f;      // -12..+12 dB @ 5 kHz
-    float monoBelowHz = 120.0f; // 0 (off) or 40..300 Hz sub mono maker!
-
-    // 6. High-Passed Space (Short Bass Room + Stereo Slap Delay)
-    bool spaceOn = false;
-    float spaceSize = 0.35f;  // 0..1
-    float spaceDecay = 0.35f; // 0..1
-    float spaceMix = 0.18f;   // 0..1
-
-    // Output protection soft limiter
+    float eqLowDb = 1.5f;
+    float eqMidFreq = 650.0f;
+    float eqMidDb = 0.0f;
+    float eqHighDb = 1.0f;
+    float monoBelowHz = 120.0f;
     bool limiterOn = true;
+
+    // 9. FX Filter (3rd multi-mode filter right in the FX rack!)
+    FilterParams fxFilter {};
 };
 
-// 6-slot bassline mastering & sound-design FX rack (real-time safe, zero heap allocation in process).
+// Reorderable 9-slot Serum 1 + Vital mastering & sound-design FX rack (zero heap alloc in processSample).
 class BassFxRack
 {
 public:
@@ -82,13 +177,16 @@ public:
     void prepare (double newSampleRate) noexcept;
     void reset() noexcept;
 
-    void processSample (const FxParams& p, float& left, float& right) noexcept;
+    void processSample (const FxParams& p, double bpm, float& left, float& right) noexcept;
 
     // Live 3-band OTT level telemetry (0..1) for the FX Rack UI meters.
     float getOttBandLevel (int band) const noexcept
     {
         return ottBandMeters[static_cast<std::size_t> (juce::jlimit (0, 2, band))].load (std::memory_order_relaxed);
     }
+
+    // Approximate EQ curve response (dB) for interactive EQ curve visualization.
+    static float eqResponseDb (const FxParams& p, float freqHz) noexcept;
 
 private:
     struct OnePole
@@ -114,42 +212,73 @@ private:
         void reset() noexcept { z = 0.0f; }
     };
 
-    static constexpr int kDelaySize = 16384;
-    static constexpr int kDelayMask = kDelaySize - 1;
+    void runDistortion (const FxParams& p, float& left, float& right) noexcept;
+    void runOtt (const FxParams& p, float& left, float& right) noexcept;
+    void runHyperDimension (const FxParams& p, float& left, float& right) noexcept;
+    void runFlanger (const FxParams& p, float& left, float& right) noexcept;
+    void runPhaser (const FxParams& p, float& left, float& right) noexcept;
+    void runDelay (const FxParams& p, double bpm, float& left, float& right) noexcept;
+    void runReverb (const FxParams& p, float& left, float& right) noexcept;
+    void runEq (const FxParams& p, float& left, float& right) noexcept;
+    void runFxFilter (const FxParams& p, float& left, float& right) noexcept;
+
+    static constexpr int kShortBufSize = 16384;
+    static constexpr int kShortBufMask = kShortBufSize - 1;
+    static constexpr int kDelayBufSize = 131072; // up to ~2.7 seconds stereo delay @ 48 kHz!
+    static constexpr int kDelayBufMask = kDelayBufSize - 1;
+    static constexpr int kFdnSize = 8192;
+    static constexpr int kFdnMask = kFdnSize - 1;
 
     double sampleRate = 48000.0;
 
-    // Distortion tone & bitcrush state
+    // 1. Distortion
     std::array<OnePole, 2> distToneLp {};
     std::array<float, 2> crushHold { 0.0f, 0.0f };
     float crushPhase = 0.0f;
 
-    // OTT 3-band crossover + envelopes (L/R)
+    // 2. OTT 3-band
     std::array<OnePole, 2> ottLo1 {}, ottLo2 {}, ottHi1 {}, ottHi2 {};
     std::array<float, 3> ottEnv { 0.01f, 0.01f, 0.01f };
     std::array<std::atomic<float>, 3> ottBandMeters {};
 
-    // Chorus / Dimension (heap-backed in constructor so stack footprint stays small)
+    // 3. Hyper / Dimension
     std::vector<float> chorusBuf;
     int chorusWrite = 0;
     float chorusLfo = 0.0f;
     std::array<OnePole, 2> chorusHp {};
 
-    // 6-stage Phaser
-    std::array<std::array<Allpass1, 6>, 2> phaserAp {};
+    // 4. Flanger
+    std::vector<float> flangerBuf;
+    int flangerWrite = 0;
+    float flangerLfo = 0.0f;
+    std::array<float, 2> flangerFb { 0.0f, 0.0f };
+
+    // 5. 8-Stage Phaser
+    std::array<std::array<Allpass1, 8>, 2> phaserAp {};
     std::array<float, 2> phaserFb { 0.0f, 0.0f };
     float phaserLfo = 0.0f;
 
-    // Bass EQ + 2-pole Side Mono Maker
+    // 6. Tempo-Synced Stereo Delay
+    std::vector<float> delayBuf;
+    int delayWrite = 0;
+    std::array<OnePole, 2> delayLp {}, delayHp {};
+
+    // 7. 4-Line Hadamard FDN Studio Reverb
+    std::vector<float> fdnBuf;      // 4 * kFdnSize
+    std::vector<float> preDelayBuf; // 2 * kShortBufSize
+    int fdnWrite = 0;
+    int preDelayWrite = 0;
+    std::array<OnePole, 4> fdnDamp {};
+    std::array<OnePole, 2> revHp {};
+
+    // 8. Bass EQ + 2-Pole Side Mono Maker
     std::array<OnePole, 2> eqLoLp {}, eqHiLp {}, eqMidA {}, eqMidB {};
     OnePole monoSideHp1 {}, monoSideHp2 {};
 
-    // High-passed Space (2-tap stereo slap + FDN-style tank)
-    std::vector<float> spaceBuf;
-    int spaceWrite = 0;
-    std::array<OnePole, 2> spaceHp {}, spaceDamp {};
+    // 9. FX Filter
+    BassFilter fxFilter;
 
-    // Output limiter envelope
+    // Output limiter
     float limEnv = 1.0f;
 };
 } // namespace subforge::dsp

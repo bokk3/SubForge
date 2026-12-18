@@ -14,12 +14,13 @@ struct BassPreset
     juce::String category;
     std::vector<std::pair<juce::String, float>> params; // denormalised values
     std::vector<dsp::ModSlot> mods;
-    std::array<dsp::LfoShapePreset, dsp::kNumLfos> lfoShapes { dsp::LfoShapePreset::wobble,
-                                                               dsp::LfoShapePreset::sawDown, dsp::LfoShapePreset::pluck,
-                                                               dsp::LfoShapePreset::neuroGate };
+    std::array<dsp::LfoShapePreset, dsp::kNumLfos> lfoShapes {
+        dsp::LfoShapePreset::wobble,    dsp::LfoShapePreset::sawDown, dsp::LfoShapePreset::pluck,
+        dsp::LfoShapePreset::neuroGate, dsp::LfoShapePreset::sine,    dsp::LfoShapePreset::stepBass
+    };
 };
 
-// 28 curated Serum/Vital-style studio bassline factory presets.
+// 40 curated Serum 1 + Vital studio factory presets (Bass, Leads, Plucks, Pads).
 const std::vector<BassPreset>& factoryPresets();
 
 void applyPreset (const BassPreset& preset, juce::AudioProcessorValueTreeState& apvts, dsp::SynthEngine& engine);

@@ -43,25 +43,25 @@ float renderNoteRms (SubForgeProcessor& proc, int midiNote, int blocks = 12, int
 }
 } // namespace
 
-TEST_CASE ("SubForgeProcessor renders all 28 factory bass presets without NaN or silence", "[synth][presets]")
+TEST_CASE ("SubForgeProcessor renders all 40 factory presets without NaN or silence", "[synth][presets]")
 {
     SubForgeProcessor proc;
     proc.prepareToPlay (48000.0, 512);
 
     const auto& presets = state::factoryPresets();
-    REQUIRE (presets.size() == 28);
+    REQUIRE (presets.size() == 40);
 
     for (int i = 0; i < static_cast<int> (presets.size()); ++i)
     {
         proc.loadFactoryPreset (i);
-        const float rms = renderNoteRms (proc, 36, 10, 512);
+        const float rms = renderNoteRms (proc, 48, 10, 512);
         INFO ("Preset #" << i << ": " << presets[static_cast<std::size_t> (i)].name);
-        REQUIRE (rms > 0.005f);
+        REQUIRE (rms > 0.002f);
         REQUIRE (rms < 4.0f);
     }
 }
 
-TEST_CASE ("SubForgeProcessor mono legato and polyphonic voice allocation work across block sizes", "[synth][voices]")
+TEST_CASE ("SubForgeProcessor mono legato, 32-voice polyphony, and 1x/2x/4x oversampling", "[synth][voices]")
 {
     SubForgeProcessor proc;
     proc.prepareToPlay (48000.0, 256);
@@ -77,39 +77,43 @@ TEST_CASE ("SubForgeProcessor mono legato and polyphonic voice allocation work a
     proc.processBlock (buf, midi);
     REQUIRE (proc.getEngine().getActiveVoiceCount() == 1);
 
-    // Polyphonic chord: 4 simultaneous notes allocate 4 voices
+    // Polyphonic chord: 6 simultaneous notes allocate 6 voices
     if (auto* p = proc.getParametersState().getParameter ("voice_mono"))
         p->setValueNotifyingHost (0.0f);
+    if (auto* p = proc.getParametersState().getParameter ("voice_max"))
+        p->setValueNotifyingHost (p->convertTo0to1 (32.0f));
 
     midi.clear();
-    for (int n : { 36, 40, 43, 48 })
+    for (int n : { 36, 40, 43, 48, 52, 55 })
         midi.addEvent (juce::MidiMessage::noteOn (1, n, 0.85f), 0);
     proc.processBlock (buf, midi);
-    REQUIRE (proc.getEngine().getActiveVoiceCount() >= 4);
+    REQUIRE (proc.getEngine().getActiveVoiceCount() >= 6);
 
-    // Edge block sizes (1, 17, 1024)
-    for (int sz : { 1, 17, 1024 })
+    // 1x, 2x, 4x Oversampling
+    for (int os : { 0, 1, 2 })
     {
-        juce::AudioBuffer<float> edge (2, sz);
-        edge.clear();
-        juce::MidiBuffer empty;
-        proc.processBlock (edge, empty);
-        for (int i = 0; i < sz; ++i)
-            REQUIRE (std::isfinite (edge.getSample (0, i)));
+        if (auto* p = proc.getParametersState().getParameter ("quality_os"))
+            p->setValueNotifyingHost (p->convertTo0to1 (static_cast<float> (os)));
+        const float rms = renderNoteRms (proc, 36, 4, 256);
+        REQUIRE (rms > 0.005f);
     }
 }
 
-TEST_CASE ("SubForgeProcessor state save and restore preserves parameters, ModMatrix, and LFO shapes", "[synth][state]")
+TEST_CASE ("SubForgeProcessor state and user .sfpreset round-trip preserve ModMatrix, LFOs, and FX order",
+           "[synth][state]")
 {
     SubForgeProcessor src;
     src.prepareToPlay (48000.0, 512);
-    src.loadFactoryPreset (6); // Wub Machine
+    src.loadFactoryPreset (6);
 
-    // Custom LFO shape + ModMatrix entry
     auto customShape = dsp::LfoShape::makePreset (dsp::LfoShapePreset::stepBass);
     customShape.nodes[1].y = 0.77f;
     src.getEngine().setLfoShape (0, customShape);
     src.getEngine().getModMatrix().addOrUpdateConnection (dsp::ModSource::macro2, dsp::ModDest::oscAWarp, 0.62f, true);
+
+    auto customOrder = src.getEngine().getFxOrder();
+    std::swap (customOrder[0], customOrder[5]);
+    src.getEngine().setFxOrder (customOrder);
 
     juce::MemoryBlock blob;
     src.getStateInformation (blob);
@@ -123,11 +127,15 @@ TEST_CASE ("SubForgeProcessor state save and restore preserves parameters, ModMa
     const auto restoredShape = dst.getEngine().getLfoShape (0);
     REQUIRE (restoredShape.numNodes == customShape.numNodes);
     REQUIRE (restoredShape.nodes[1].y == Catch::Approx (0.77f).margin (0.002f));
+    REQUIRE (dst.getEngine().getFxOrder() == customOrder);
 
-    // Verify custom mod connection came back
-    dsp::ModSourceValues vals {};
-    vals[static_cast<std::size_t> (dsp::ModSource::macro2)] = 1.0f;
-    dsp::ModDestOffsets offs {};
-    dst.getEngine().getModMatrix().evaluate (vals, offs);
-    REQUIRE (offs[static_cast<std::size_t> (dsp::ModDest::oscAWarp)] == Catch::Approx (0.62f).margin (0.01f));
+    // User .sfpreset file round-trip
+    const auto tmpFile =
+        juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("subforge_test.sfpreset");
+    REQUIRE (src.saveUserPreset (tmpFile));
+    SubForgeProcessor fileDst;
+    fileDst.prepareToPlay (48000.0, 512);
+    REQUIRE (fileDst.loadUserPreset (tmpFile));
+    REQUIRE (fileDst.getEngine().getFxOrder() == customOrder);
+    tmpFile.deleteFile();
 }

@@ -15,6 +15,8 @@ WavetableView::WavetableView (juce::AudioProcessorValueTreeState& apvts, const d
     , posParam (apvts.getRawParameterValue (oscPrefix + "_wtPos"))
     , warpModeParam (apvts.getRawParameterValue (oscPrefix + "_warpMode"))
     , warpParam (apvts.getRawParameterValue (oscPrefix + "_warp"))
+    , specModeParam (apvts.getRawParameterValue (oscPrefix + "_specMode"))
+    , specParam (apvts.getRawParameterValue (oscPrefix + "_spec"))
 {
     setMouseCursor (juce::MouseCursor::UpDownLeftRightResizeCursor);
 }
@@ -46,6 +48,12 @@ void WavetableView::paint (juce::Graphics& g)
                                                   juce::roundToInt (warpModeParam->load (std::memory_order_relaxed))))
                               : dsp::WarpMode::off;
     const auto warpAmt = warpParam != nullptr ? warpParam->load (std::memory_order_relaxed) : 0.0f;
+    const auto specMode = specModeParam != nullptr
+                              ? static_cast<dsp::SpectralMorph> (
+                                    juce::jlimit (0, static_cast<int> (dsp::SpectralMorph::count) - 1,
+                                                  juce::roundToInt (specModeParam->load (std::memory_order_relaxed))))
+                              : dsp::SpectralMorph::off;
+    const auto specAmt = specParam != nullptr ? specParam->load (std::memory_order_relaxed) : 0.0f;
 
     const auto inner = bounds.reduced (10.0f, 8.0f);
 
@@ -82,7 +90,7 @@ void WavetableView::paint (juce::Graphics& g)
         {
             const auto ph = static_cast<float> (i) / static_cast<float> (pts);
             const auto warpedPh = dsp::WavetableOscillator::applyPhaseWarp (ph, warpMode, warpAmt);
-            auto sample = wt->sampleMorphed (0, framePos, warpedPh);
+            auto sample = dsp::WavetableOscillator::sampleSpectral (*wt, 0, framePos, warpedPh, specMode, specAmt);
             sample = dsp::WavetableOscillator::applyAmpWarp (sample, ph, warpMode, warpAmt);
 
             const auto px = xStart + ph * width;

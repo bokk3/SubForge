@@ -66,6 +66,31 @@ public:
         warpModeAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
             apvts, prefix + "_warpMode", warpModeBox);
 
+        specModeBox.addItemList (dsp::spectralMorphNames(), 1);
+        specModeBox.setTooltip ("Spectral Morph (2nd-stage, runs together with Warp)");
+        addAndMakeVisible (specModeBox);
+        specModeAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
+            apvts, prefix + "_specMode", specModeBox);
+
+        advBtn.setTooltip ("Advanced: blend, width, unison power/stack, phase, pitch, pan");
+        advBtn.onClick = [this]
+        {
+            ParamPanel::showAt (advBtn, std::make_unique<ParamPanel> (
+                                            state, title + " Advanced",
+                                            std::vector<ParamPanel::Item> {
+                                                { prefix + "_blend", "Unison Blend", ParamPanel::Kind::slider },
+                                                { prefix + "_width", "Unison Width", ParamPanel::Kind::slider },
+                                                { prefix + "_power", "Unison Power", ParamPanel::Kind::slider },
+                                                { prefix + "_stack", "Unison Stack", ParamPanel::Kind::combo },
+                                                { prefix + "_phase", "Start Phase", ParamPanel::Kind::slider },
+                                                { prefix + "_phaseRand", "Phase Random", ParamPanel::Kind::slider },
+                                                { prefix + "_stereoPhase", "Stereo Phase", ParamPanel::Kind::slider },
+                                                { prefix + "_semi", "Semitones", ParamPanel::Kind::slider },
+                                                { prefix + "_fine", "Fine (cents)", ParamPanel::Kind::slider },
+                                                { prefix + "_pan", "Pan", ParamPanel::Kind::slider } }));
+        };
+        addAndMakeVisible (advBtn);
+
         unisonBox.addItemList (
             { "1v", "2v", "3v", "4v", "5v", "6v", "7v", "8v", "9v", "10v", "11v", "12v", "13v", "14v", "15v", "16v" },
             1);
@@ -103,10 +128,10 @@ public:
         warp = std::make_unique<ModKnob> (apvts, mod, prefix + "_warp", "WARP", theme::lime, false, fmtPct);
         detune = std::make_unique<ModKnob> (apvts, mod, prefix + "_detune", "DETUNE", accent, false, fmtPct);
         width = std::make_unique<ModKnob> (apvts, mod, prefix + "_width", "WIDTH", accent, false, fmtPct);
-        phase = std::make_unique<ModKnob> (apvts, mod, prefix + "_phase", "PHASE", accent, false, fmtPct);
+        spec = std::make_unique<ModKnob> (apvts, mod, prefix + "_spec", "SPECTRAL", theme::amber, false, fmtPct);
         level = std::make_unique<ModKnob> (apvts, mod, prefix + "_level", "LEVEL", accent, false, fmtPct);
 
-        for (auto* k : { wtPos.get(), warp.get(), detune.get(), width.get(), phase.get(), level.get() })
+        for (auto* k : { wtPos.get(), warp.get(), spec.get(), detune.get(), width.get(), level.get() })
             addAndMakeVisible (*k);
 
         syncDropdowns();
@@ -136,16 +161,24 @@ public:
         }
     }
 
+    void rebuildTableMenu()
+    {
+        populateTableMenu();
+        syncDropdowns();
+    }
+
     void refreshTelemetry()
     {
         syncDropdowns();
-        const auto posDst = prefix == "oscA" ? dsp::ModDest::oscAWtPos : dsp::ModDest::oscBWtPos;
+        const auto posDst = prefix == "oscA"   ? dsp::ModDest::oscAWtPos
+                            : prefix == "oscB" ? dsp::ModDest::oscBWtPos
+                                               : dsp::ModDest::oscCWtPos;
         wtView->setModulatedPos (engine.getModMatrix().getDestModulation (posDst));
         wtPos->refreshTelemetry();
         warp->refreshTelemetry();
+        spec->refreshTelemetry();
         detune->refreshTelemetry();
         width->refreshTelemetry();
-        phase->refreshTelemetry();
         level->refreshTelemetry();
     }
 
@@ -173,16 +206,21 @@ public:
 
         b.removeFromTop (5);
         auto subRow = b.removeFromTop (22);
-        warpModeBox.setBounds (subRow.removeFromRight (std::min (150, subRow.getWidth() / 2)));
+        advBtn.setBounds (subRow.removeFromLeft (42));
+        subRow.removeFromLeft (4);
+        const int halfW = (subRow.getWidth() - 4) / 2;
+        warpModeBox.setBounds (subRow.removeFromLeft (halfW));
+        subRow.removeFromLeft (4);
+        specModeBox.setBounds (subRow);
 
         b.removeFromTop (5);
         auto knobs = b.removeFromBottom (68);
         const int kw = knobs.getWidth() / 6;
         wtPos->setBounds (knobs.removeFromLeft (kw));
         warp->setBounds (knobs.removeFromLeft (kw));
+        spec->setBounds (knobs.removeFromLeft (kw));
         detune->setBounds (knobs.removeFromLeft (kw));
         width->setBounds (knobs.removeFromLeft (kw));
-        phase->setBounds (knobs.removeFromLeft (kw));
         level->setBounds (knobs);
 
         b.removeFromBottom (5);
@@ -233,15 +271,16 @@ private:
     juce::Colour accent;
 
     juce::ToggleButton onBtn { "ON" };
-    juce::ComboBox tableBox, warpModeBox, unisonBox, octBox;
+    juce::ComboBox tableBox, warpModeBox, specModeBox, unisonBox, octBox;
+    juce::TextButton advBtn { "ADV" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAtt;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> warpModeAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> warpModeAtt, specModeAtt;
     std::atomic<float>* tableParam = nullptr;
     std::atomic<float>* unisonParam = nullptr;
     std::atomic<float>* octParam = nullptr;
 
     std::unique_ptr<WavetableView> wtView;
-    std::unique_ptr<ModKnob> wtPos, warp, detune, width, phase, level;
+    std::unique_ptr<ModKnob> wtPos, warp, spec, detune, width, level;
     std::unique_ptr<juce::FileChooser> chooser;
 };
 
@@ -250,9 +289,46 @@ private:
 class SubForgeEditor::SubNoisePanel final : public juce::Component
 {
 public:
-    SubNoisePanel (juce::AudioProcessorValueTreeState& apvts, dsp::ModMatrix& mod)
+    SubNoisePanel (juce::AudioProcessorValueTreeState& apvts, dsp::SynthEngine& eng, dsp::ModMatrix& mod)
         : state (apvts)
+        , engine (eng)
     {
+        noiseLoadBtn.setTooltip ("Load a .wav sample into the Sampler (select 'User Sample' noise type)");
+        noiseLoadBtn.onClick = [this]
+        {
+            chooser = std::make_unique<juce::FileChooser> ("Load Sampler / Noise .wav", juce::File {},
+                                                           "*.wav;*.aif;*.aiff;*.flac");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                  [this] (const juce::FileChooser& fc)
+                                  {
+                                      const auto file = fc.getResult();
+                                      if (! file.existsAsFile())
+                                          return;
+                                      if (const auto sample = dsp::NoiseOscillator::loadSampleFile (file))
+                                      {
+                                          engine.setNoiseSample (sample);
+                                          if (auto* t = state.getParameter ("noise_type"))
+                                              t->setValueNotifyingHost (
+                                                  t->convertTo0to1 (static_cast<float> (dsp::NoiseType::userSample)));
+                                          if (auto* on = state.getParameter ("noise_on"))
+                                              on->setValueNotifyingHost (1.0f);
+                                      }
+                                  });
+        };
+        addAndMakeVisible (noiseLoadBtn);
+
+        noiseAdvBtn.onClick = [this]
+        {
+            ParamPanel::showAt (noiseAdvBtn,
+                                std::make_unique<ParamPanel> (
+                                    state, "Sampler / Noise Advanced",
+                                    std::vector<ParamPanel::Item> {
+                                        { "noise_pitch", "Pitch (semitones)", ParamPanel::Kind::slider },
+                                        { "noise_keytrack", "Keytrack", ParamPanel::Kind::toggle },
+                                        { "noise_oneShot", "One-Shot (no loop)", ParamPanel::Kind::toggle } }));
+        };
+        addAndMakeVisible (noiseAdvBtn);
+
         addAndMakeVisible (subOnBtn);
         addAndMakeVisible (subDirectBtn);
         subDirectBtn.setTooltip ("Bypass filters & FX for a pure phase-locked mono sub foundation");
@@ -326,13 +402,13 @@ public:
         auto top = getLocalBounds().reduced (10, 7);
         g.setFont (theme::semiBoldFont (12.0f));
         g.setColour (theme::lime);
-        g.drawText ("SUB OSC", top.removeFromTop (20).removeFromLeft (72), juce::Justification::centredLeft);
+        g.drawText ("SUB", top.removeFromTop (20).removeFromLeft (36), juce::Justification::centredLeft);
 
         g.setColour (theme::line);
         g.drawHorizontalLine (dividerY, 10.0f, static_cast<float> (getWidth() - 10));
 
         g.setColour (theme::amber);
-        g.drawText ("NOISE / CLICK", 10, dividerY + 6, 104, 18, juce::Justification::centredLeft);
+        g.drawText ("NOISE", 10, dividerY + 6, 48, 18, juce::Justification::centredLeft);
     }
 
     void resized() override
@@ -342,13 +418,13 @@ public:
         auto subArea = b.removeFromTop (subH);
 
         auto sTop = subArea.removeFromTop (21);
-        sTop.removeFromLeft (64);
-        subOnBtn.setBounds (sTop.removeFromLeft (42));
-        sTop.removeFromLeft (4);
-        subDirectBtn.setBounds (sTop.removeFromRight (66));
-        sTop.removeFromRight (4);
-        subOctBox.setBounds (sTop.removeFromRight (60));
-        sTop.removeFromRight (4);
+        sTop.removeFromLeft (32);
+        subOnBtn.setBounds (sTop.removeFromLeft (38));
+        sTop.removeFromLeft (3);
+        subDirectBtn.setBounds (sTop.removeFromRight (44));
+        sTop.removeFromRight (3);
+        subOctBox.setBounds (sTop.removeFromRight (54));
+        sTop.removeFromRight (3);
         subShapeBox.setBounds (sTop);
 
         subArea.removeFromTop (2);
@@ -360,9 +436,13 @@ public:
         dividerY = b.getY();
         b.removeFromTop (5);
         auto nTop = b.removeFromTop (21);
-        nTop.removeFromLeft (98);
-        noiseOnBtn.setBounds (nTop.removeFromLeft (42));
-        nTop.removeFromLeft (6);
+        nTop.removeFromLeft (46);
+        noiseOnBtn.setBounds (nTop.removeFromLeft (38));
+        nTop.removeFromLeft (3);
+        noiseAdvBtn.setBounds (nTop.removeFromRight (34));
+        nTop.removeFromRight (3);
+        noiseLoadBtn.setBounds (nTop.removeFromRight (42));
+        nTop.removeFromRight (3);
         noiseTypeBox.setBounds (nTop);
 
         b.removeFromTop (2);
@@ -373,10 +453,14 @@ public:
 
 private:
     juce::AudioProcessorValueTreeState& state;
+    dsp::SynthEngine& engine;
     int dividerY = 100;
+    juce::TextButton noiseLoadBtn { "LOAD" };
+    juce::TextButton noiseAdvBtn { "ADV" };
+    std::unique_ptr<juce::FileChooser> chooser;
 
     juce::ToggleButton subOnBtn { "ON" };
-    juce::ToggleButton subDirectBtn { "DIRECT" };
+    juce::ToggleButton subDirectBtn { "DIR" };
     juce::ComboBox subShapeBox, subOctBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> subOnAtt, subDirectAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> subShapeAtt;
@@ -432,11 +516,26 @@ SubForgeEditor::SubForgeEditor (SubForgeProcessor& proc)
     tabSynthBtn.onClick = [this] { setActiveTab (ActiveTab::synth); };
     tabFxBtn.onClick = [this] { setActiveTab (ActiveTab::fxRack); };
     tabMatrixBtn.onClick = [this] { setActiveTab (ActiveTab::matrix); };
+    tabWtBtn.onClick = [this] { setActiveTab (ActiveTab::wtEdit); };
     tabLabBtn.onClick = [this] { setActiveTab (ActiveTab::bassLab); };
     addAndMakeVisible (tabSynthBtn);
     addAndMakeVisible (tabFxBtn);
     addAndMakeVisible (tabMatrixBtn);
+    addAndMakeVisible (tabWtBtn);
     addAndMakeVisible (tabLabBtn);
+
+    settingsBtn.setTooltip ("Global settings: polyphony, oversampling, always-glide, pitch-bend range");
+    settingsBtn.onClick = [this]
+    {
+        ParamPanel::showAt (settingsBtn, std::make_unique<ParamPanel> (
+                                             procRef.getParametersState(), "SubForge Settings",
+                                             std::vector<ParamPanel::Item> {
+                                                 { "voice_max", "Polyphony", ParamPanel::Kind::slider },
+                                                 { "quality_os", "Oversampling", ParamPanel::Kind::combo },
+                                                 { "voice_alwaysGlide", "Always Glide", ParamPanel::Kind::toggle },
+                                                 { "voice_bend", "Pitch Bend Range", ParamPanel::Kind::slider } }));
+    };
+    addAndMakeVisible (settingsBtn);
 
     // Header voice & master controls
     addAndMakeVisible (monoBtn);
@@ -452,7 +551,8 @@ SubForgeEditor::SubForgeEditor (SubForgeProcessor& proc)
     // Main SYNTH page
     oscAPanel = std::make_unique<OscPanel> (apvts, engine, "oscA", "OSC A", theme::cyan);
     oscBPanel = std::make_unique<OscPanel> (apvts, engine, "oscB", "OSC B", theme::violet);
-    subNoisePanel = std::make_unique<SubNoisePanel> (apvts, mod);
+    oscCPanel = std::make_unique<OscPanel> (apvts, engine, "oscC", "OSC C", theme::amber);
+    subNoisePanel = std::make_unique<SubNoisePanel> (apvts, engine, mod);
     miniAnalyzer = std::make_unique<ScopeSpectrum> (engine);
     filterView = std::make_unique<FilterView> (apvts, mod);
     envelopeView = std::make_unique<EnvelopeView> (apvts, mod);
@@ -460,6 +560,7 @@ SubForgeEditor::SubForgeEditor (SubForgeProcessor& proc)
 
     synthPage.addAndMakeVisible (*oscAPanel);
     synthPage.addAndMakeVisible (*oscBPanel);
+    synthPage.addAndMakeVisible (*oscCPanel);
     synthPage.addAndMakeVisible (*subNoisePanel);
     synthPage.addAndMakeVisible (*miniAnalyzer);
     synthPage.addAndMakeVisible (*filterView);
@@ -472,14 +573,16 @@ SubForgeEditor::SubForgeEditor (SubForgeProcessor& proc)
         const char* text;
         juce::Colour col;
     };
-    const std::array<QuickBadgeSpec, 8> qSpecs { { { dsp::ModSource::macro1, "MACRO 1", theme::cyan },
-                                                   { dsp::ModSource::macro2, "MACRO 2", theme::lime },
-                                                   { dsp::ModSource::macro3, "MACRO 3", theme::violet },
-                                                   { dsp::ModSource::macro4, "MACRO 4", theme::coral },
-                                                   { dsp::ModSource::velocity, "VEL", theme::amber },
-                                                   { dsp::ModSource::modWheel, "MOD WHL", theme::cyan },
-                                                   { dsp::ModSource::keytrack, "KEYTRK", theme::violet },
-                                                   { dsp::ModSource::chaos, "CHAOS", theme::coral } } };
+    const std::array<QuickBadgeSpec, 10> qSpecs { { { dsp::ModSource::macro1, "MACRO 1", theme::cyan },
+                                                    { dsp::ModSource::macro2, "MACRO 2", theme::lime },
+                                                    { dsp::ModSource::macro3, "MACRO 3", theme::violet },
+                                                    { dsp::ModSource::macro4, "MACRO 4", theme::coral },
+                                                    { dsp::ModSource::velocity, "VEL", theme::amber },
+                                                    { dsp::ModSource::modWheel, "MOD WHL", theme::cyan },
+                                                    { dsp::ModSource::aftertouch, "AFTERTCH", theme::lime },
+                                                    { dsp::ModSource::keytrack, "KEYTRK", theme::violet },
+                                                    { dsp::ModSource::random1, "RAND 1", theme::amber },
+                                                    { dsp::ModSource::random2, "RAND 2", theme::coral } } };
     for (const auto& qs : qSpecs)
     {
         auto b = std::make_unique<ModSourceBadge> (qs.src, qs.text, qs.col);
@@ -491,10 +594,18 @@ SubForgeEditor::SubForgeEditor (SubForgeProcessor& proc)
 
     // Secondary pages
     fxRackView = std::make_unique<FxRackView> (apvts, engine);
-    modMatrixView = std::make_unique<ModMatrixView> (mod);
+    modMatrixView = std::make_unique<ModMatrixView> (apvts, mod);
+    wtEditorView = std::make_unique<WavetableEditorView> (apvts, engine);
+    wtEditorView->onTableListChanged = [this]
+    {
+        oscAPanel->rebuildTableMenu();
+        oscBPanel->rebuildTableMenu();
+        oscCPanel->rebuildTableMenu();
+    };
     bassLabView = std::make_unique<BassLabView> (procRef, [this] { onPatchChanged(); });
     addChildComponent (*fxRackView);
     addChildComponent (*modMatrixView);
+    addChildComponent (*wtEditorView);
     addChildComponent (*bassLabView);
 
     // Playable studio bass keyboard (centered on bass octaves C1..C5)
@@ -542,11 +653,13 @@ void SubForgeEditor::setActiveTab (ActiveTab tab)
     tabSynthBtn.setToggleState (tab == ActiveTab::synth, juce::dontSendNotification);
     tabFxBtn.setToggleState (tab == ActiveTab::fxRack, juce::dontSendNotification);
     tabMatrixBtn.setToggleState (tab == ActiveTab::matrix, juce::dontSendNotification);
+    tabWtBtn.setToggleState (tab == ActiveTab::wtEdit, juce::dontSendNotification);
     tabLabBtn.setToggleState (tab == ActiveTab::bassLab, juce::dontSendNotification);
 
     synthPage.setVisible (tab == ActiveTab::synth);
     fxRackView->setVisible (tab == ActiveTab::fxRack);
     modMatrixView->setVisible (tab == ActiveTab::matrix);
+    wtEditorView->setVisible (tab == ActiveTab::wtEdit);
     bassLabView->setVisible (tab == ActiveTab::bassLab);
 
     if (tab == ActiveTab::matrix)
@@ -567,6 +680,7 @@ void SubForgeEditor::onPatchChanged()
     updatePresetDisplay();
     oscAPanel->syncDropdowns();
     oscBPanel->syncDropdowns();
+    oscCPanel->syncDropdowns();
     subNoisePanel->syncOct();
     modMatrixView->syncFromMatrix();
     bassLabView->syncSelection();
@@ -577,7 +691,8 @@ void SubForgeEditor::showPresetMenu()
 {
     juce::PopupMenu menu;
     const auto& presets = state::factoryPresets();
-    const juce::StringArray categories { "Neuro & DnB", "Dubstep", "Techno & Acid", "House & Garage", "Clean Subs" };
+    const juce::StringArray categories { "Neuro & DnB", "Dubstep",        "Techno & Acid", "House & Garage",
+                                         "Clean Subs",  "Leads & Plucks", "Pads & Atmos" };
 
     for (const auto& cat : categories)
     {
@@ -594,10 +709,49 @@ void SubForgeEditor::showPresetMenu()
     menu.addSeparator();
     menu.addItem (1000, "Init Clean Patch");
     menu.addItem (1001, "Randomize Bass Patch");
+    menu.addSeparator();
+    menu.addItem (1002, "Save User Preset (.sfpreset)...");
+    menu.addItem (1003, "Load User Preset (.sfpreset)...");
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetBtn),
                         [this] (int result)
                         {
+                            if (result == 1002)
+                            {
+                                presetChooser = std::make_unique<juce::FileChooser> (
+                                    "Save SubForge Preset",
+                                    juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.sfpreset");
+                                presetChooser->launchAsync (juce::FileBrowserComponent::saveMode |
+                                                                juce::FileBrowserComponent::canSelectFiles |
+                                                                juce::FileBrowserComponent::warnAboutOverwriting,
+                                                            [this] (const juce::FileChooser& fc)
+                                                            {
+                                                                auto f = fc.getResult();
+                                                                if (f == juce::File {})
+                                                                    return;
+                                                                if (! f.hasFileExtension ("sfpreset"))
+                                                                    f = f.withFileExtension ("sfpreset");
+                                                                if (procRef.saveUserPreset (f))
+                                                                    onPatchChanged();
+                                                            });
+                                return;
+                            }
+                            if (result == 1003)
+                            {
+                                presetChooser = std::make_unique<juce::FileChooser> (
+                                    "Load SubForge Preset",
+                                    juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.sfpreset");
+                                presetChooser->launchAsync (juce::FileBrowserComponent::openMode |
+                                                                juce::FileBrowserComponent::canSelectFiles,
+                                                            [this] (const juce::FileChooser& fc)
+                                                            {
+                                                                const auto f = fc.getResult();
+                                                                if (f.existsAsFile() && procRef.loadUserPreset (f))
+                                                                    onPatchChanged();
+                                                            });
+                                return;
+                            }
+
                             if (result == 1000)
                             {
                                 procRef.initPatch();
@@ -631,6 +785,7 @@ void SubForgeEditor::refreshAllTelemetry()
     {
         oscAPanel->refreshTelemetry();
         oscBPanel->refreshTelemetry();
+        oscCPanel->refreshTelemetry();
         subNoisePanel->refreshTelemetry();
         miniAnalyzer->setSampleRate (procRef.getSampleRate());
         miniAnalyzer->refresh();
@@ -690,21 +845,25 @@ void SubForgeEditor::resized()
     hIn.removeFromRight (2);
     glideKnob->setBounds (hIn.removeFromRight (50).expanded (0, 4));
     hIn.removeFromRight (6);
+    settingsBtn.setBounds (hIn.removeFromRight (34).reduced (0, 6));
+    hIn.removeFromRight (6);
     auto mlCol = hIn.removeFromRight (56);
     monoBtn.setBounds (mlCol.removeFromTop (18));
     mlCol.removeFromTop (2);
     legatoBtn.setBounds (mlCol.removeFromTop (18));
     hIn.removeFromRight (12);
 
-    // Center navigation tabs
-    const int tabW = std::min (92, std::max (68, (hIn.getWidth() - 18) / 4));
-    const int totalTabsW = tabW * 4 + 12;
+    // Center navigation tabs (5 views)
+    const int tabW = std::min (92, std::max (62, (hIn.getWidth() - 20) / 5));
+    const int totalTabsW = tabW * 5 + 16;
     auto tabGroup = hIn.withSizeKeepingCentre (totalTabsW, 28);
     tabSynthBtn.setBounds (tabGroup.removeFromLeft (tabW));
     tabGroup.removeFromLeft (4);
     tabFxBtn.setBounds (tabGroup.removeFromLeft (tabW));
     tabGroup.removeFromLeft (4);
     tabMatrixBtn.setBounds (tabGroup.removeFromLeft (tabW));
+    tabGroup.removeFromLeft (4);
+    tabWtBtn.setBounds (tabGroup.removeFromLeft (tabW));
     tabGroup.removeFromLeft (4);
     tabLabBtn.setBounds (tabGroup);
 
@@ -721,6 +880,7 @@ void SubForgeEditor::resized()
     synthPage.setBounds (area);
     fxRackView->setBounds (area);
     modMatrixView->setBounds (area);
+    wtEditorView->setBounds (area);
     bassLabView->setBounds (area);
 
     // Layout SYNTH page (2x3 studio grid + quick mod dock)
@@ -734,10 +894,12 @@ void SubForgeEditor::resized()
     auto botRow = sp;
 
     constexpr int gap = 8;
-    const int oscW = static_cast<int> (static_cast<float> (topRow.getWidth() - gap * 2) * 0.35f);
+    const int oscW = static_cast<int> (static_cast<float> (topRow.getWidth() - gap * 3) * 0.255f);
     oscAPanel->setBounds (topRow.removeFromLeft (oscW));
     topRow.removeFromLeft (gap);
     oscBPanel->setBounds (topRow.removeFromLeft (oscW));
+    topRow.removeFromLeft (gap);
+    oscCPanel->setBounds (topRow.removeFromLeft (oscW));
     topRow.removeFromLeft (gap);
 
     // Right column of top row: Sub/Noise + Live Scope/FFT Analyzer
@@ -747,8 +909,8 @@ void SubForgeEditor::resized()
     miniAnalyzer->setBounds (topRow);
 
     // Bottom row: Dual Filter + Envelopes 1-3 + Drawable LFO 1-4
-    const int fltW = static_cast<int> (static_cast<float> (botRow.getWidth() - gap * 2) * 0.35f);
-    const int envW = static_cast<int> (static_cast<float> (botRow.getWidth() - gap * 2) * 0.30f);
+    const int fltW = static_cast<int> (static_cast<float> (botRow.getWidth() - gap * 2) * 0.33f);
+    const int envW = static_cast<int> (static_cast<float> (botRow.getWidth() - gap * 2) * 0.26f);
     filterView->setBounds (botRow.removeFromLeft (fltW));
     botRow.removeFromLeft (gap);
     envelopeView->setBounds (botRow.removeFromLeft (envW));
@@ -757,7 +919,7 @@ void SubForgeEditor::resized()
 
     // Quick modulation drag dock across the bottom of SYNTH page
     dockRow.removeFromLeft (106); // "MOD SOURCES:" caption
-    const int bw = std::max (66, (dockRow.getWidth() - gap * 7) / 8);
+    const int bw = std::max (60, (dockRow.getWidth() - gap * 9) / 10);
     for (std::size_t i = 0; i < quickBadges.size(); ++i)
     {
         quickBadges[i]->setBounds (dockRow.removeFromLeft (bw));

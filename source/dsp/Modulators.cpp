@@ -6,6 +6,12 @@
 
 namespace subforge::dsp
 {
+namespace
+{
+constexpr float kPi = std::numbers::pi_v<float>;
+} // namespace
+
+// =====================================================================================================================
 void Envelope::prepare (double newSampleRate) noexcept
 {
     sampleRate = std::max (8000.0, newSampleRate);
@@ -19,29 +25,32 @@ void Envelope::reset() noexcept
     stageProgress = 0.0f;
 }
 
-float Envelope::applyCurve (float t01, float curve) noexcept
-{
-    const auto t = juce::jlimit (0.0f, 1.0f, t01);
-    const auto e = std::pow (4.0f, -juce::jlimit (-1.0f, 1.0f, curve));
-    return std::pow (t, e);
-}
-
 void Envelope::noteOn (const EnvelopeParams& params, bool resetToZero) noexcept
 {
     if (resetToZero)
         value = 0.0f;
     stageStartValue = value;
     stageProgress = 0.0f;
-    stage = params.delaySec > 0.0005f ? Stage::delay : Stage::attack;
+    stage = params.delaySec > 1.0e-4f ? Stage::delay : Stage::attack;
 }
 
 void Envelope::noteOff() noexcept
 {
-    if (stage == Stage::idle)
-        return;
-    stageStartValue = value;
-    stageProgress = 0.0f;
-    stage = Stage::release;
+    if (stage != Stage::idle)
+    {
+        stageStartValue = value;
+        stageProgress = 0.0f;
+        stage = Stage::release;
+    }
+}
+
+float Envelope::applyCurve (float t01, float curve) noexcept
+{
+    const auto t = juce::jlimit (0.0f, 1.0f, t01);
+    if (std::abs (curve) < 0.001f)
+        return t;
+    const auto power = std::pow (3.5f, -curve);
+    return std::pow (t, power);
 }
 
 float Envelope::processSample (const EnvelopeParams& params) noexcept
@@ -61,66 +70,65 @@ float Envelope::processSample (const EnvelopeParams& params) noexcept
             if (stageProgress >= 1.0f)
             {
                 stage = Stage::attack;
-                stageProgress = 0.0f;
                 stageStartValue = value;
+                stageProgress = 0.0f;
             }
             break;
         }
-
         case Stage::attack:
         {
-            const auto samples = std::max (1.0f, params.attackSec * sr);
-            stageProgress += 1.0f / samples;
+            const auto inc = 1.0f / std::max (1.0f, params.attackSec * sr);
+            stageProgress += inc;
             if (stageProgress >= 1.0f)
             {
                 value = 1.0f;
                 stageProgress = 0.0f;
-                stage = params.holdSec > 0.0005f ? Stage::hold : Stage::decay;
+                stage = params.holdSec > 1.0e-4f ? Stage::hold : Stage::decay;
+                stageStartValue = 1.0f;
             }
             else
             {
-                value = stageStartValue + (1.0f - stageStartValue) * applyCurve (stageProgress, -params.curve * 0.5f);
+                value = stageStartValue + (1.0f - stageStartValue) * applyCurve (stageProgress, -params.curve);
             }
             break;
         }
-
         case Stage::hold:
         {
             value = 1.0f;
-            stageProgress += 1.0f / std::max (1.0f, params.holdSec * sr);
+            const auto inc = 1.0f / std::max (1.0f, params.holdSec * sr);
+            stageProgress += inc;
             if (stageProgress >= 1.0f)
             {
                 stage = Stage::decay;
+                stageStartValue = 1.0f;
                 stageProgress = 0.0f;
             }
             break;
         }
-
         case Stage::decay:
         {
-            const auto samples = std::max (1.0f, params.decaySec * sr);
-            stageProgress += 1.0f / samples;
-            const auto sus = juce::jlimit (0.0f, 1.0f, params.sustain);
+            const auto inc = 1.0f / std::max (1.0f, params.decaySec * sr);
+            stageProgress += inc;
             if (stageProgress >= 1.0f)
             {
-                value = sus;
+                value = params.sustain;
                 stage = Stage::sustain;
             }
             else
             {
-                value = 1.0f + (sus - 1.0f) * applyCurve (stageProgress, params.curve);
+                const auto shaped = applyCurve (stageProgress, params.curve);
+                value = 1.0f + (params.sustain - 1.0f) * shaped;
             }
             break;
         }
-
         case Stage::sustain:
-            value = juce::jlimit (0.0f, 1.0f, params.sustain);
+            value = params.sustain;
             break;
 
         case Stage::release:
         {
-            const auto samples = std::max (8.0f, params.releaseSec * sr);
-            stageProgress += 1.0f / samples;
+            const auto inc = 1.0f / std::max (1.0f, params.releaseSec * sr);
+            stageProgress += inc;
             if (stageProgress >= 1.0f)
             {
                 value = 0.0f;
@@ -128,16 +136,16 @@ float Envelope::processSample (const EnvelopeParams& params) noexcept
             }
             else
             {
-                value = stageStartValue * (1.0f - applyCurve (stageProgress, params.curve));
+                const auto shaped = applyCurve (stageProgress, params.curve);
+                value = stageStartValue * (1.0f - shaped);
             }
             break;
         }
     }
-
     return value;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// =====================================================================================================================
 LfoShape LfoShape::makePreset (LfoShapePreset preset) noexcept
 {
     LfoShape s;
@@ -163,34 +171,34 @@ LfoShape LfoShape::makePreset (LfoShapePreset preset) noexcept
             set ({ { 0.0f, 0.0f, 0.0f }, { 0.5f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f } });
             break;
         case LfoShapePreset::sawDown:
-            set ({ { 0.0f, 1.0f, -0.3f }, { 1.0f, 0.0f, 0.0f } });
+            set ({ { 0.0f, 1.0f, -0.25f }, { 1.0f, 0.0f, 0.0f } });
             break;
         case LfoShapePreset::sawUp:
-            set ({ { 0.0f, 0.0f, 0.3f }, { 0.98f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f } });
+            set ({ { 0.0f, 0.0f, 0.25f }, { 1.0f, 1.0f, 0.0f } });
             break;
         case LfoShapePreset::wobble:
-            set ({ { 0.0f, 0.0f, 0.5f }, { 0.35f, 1.0f, -0.45f }, { 0.78f, 0.08f, 0.0f }, { 1.0f, 0.0f, 0.0f } });
+            set ({ { 0.0f, 0.0f, 0.5f }, { 0.38f, 1.0f, -0.45f }, { 0.85f, 0.05f, 0.0f }, { 1.0f, 0.0f, 0.0f } });
             break;
         case LfoShapePreset::pluck:
-            set ({ { 0.0f, 1.0f, -0.65f }, { 0.32f, 0.05f, -0.25f }, { 1.0f, 0.0f, 0.0f } });
+            set ({ { 0.0f, 1.0f, -0.75f }, { 0.35f, 0.12f, -0.5f }, { 1.0f, 0.0f, 0.0f } });
             break;
         case LfoShapePreset::neuroGate:
-            set ({ { 0.0f, 0.0f, 0.4f },
-                   { 0.14f, 1.0f, -0.4f },
-                   { 0.36f, 0.15f, 0.5f },
-                   { 0.58f, 0.85f, -0.5f },
-                   { 0.82f, 0.0f, 0.0f },
+            set ({ { 0.0f, 0.95f, -0.4f },
+                   { 0.25f, 0.15f, 0.3f },
+                   { 0.5f, 0.85f, -0.4f },
+                   { 0.72f, 0.35f, 0.4f },
+                   { 0.88f, 1.0f, -0.5f },
                    { 1.0f, 0.0f, 0.0f } });
             break;
         case LfoShapePreset::stepBass:
             set ({ { 0.0f, 1.0f, 0.0f },
                    { 0.24f, 1.0f, 0.0f },
-                   { 0.25f, 0.35f, 0.0f },
-                   { 0.49f, 0.35f, 0.0f },
-                   { 0.50f, 0.78f, 0.0f },
-                   { 0.74f, 0.78f, 0.0f },
-                   { 0.75f, 0.12f, 0.0f },
-                   { 1.0f, 0.12f, 0.0f } });
+                   { 0.25f, 0.4f, 0.0f },
+                   { 0.49f, 0.4f, 0.0f },
+                   { 0.50f, 0.85f, 0.0f },
+                   { 0.74f, 0.85f, 0.0f },
+                   { 0.75f, 0.15f, 0.0f },
+                   { 1.0f, 0.15f, 0.0f } });
             break;
         case LfoShapePreset::count:
             break;
@@ -205,23 +213,23 @@ float LfoShape::evaluate (float phase01) const noexcept
     if (numNodes == 1)
         return nodes[0].y;
 
-    const auto p = juce::jlimit (0.0f, 1.0f, phase01);
+    const auto x = juce::jlimit (0.0f, 1.0f, phase01);
     for (int i = 0; i < numNodes - 1; ++i)
     {
         const auto& a = nodes[static_cast<std::size_t> (i)];
         const auto& b = nodes[static_cast<std::size_t> (i + 1)];
-        if (p <= b.x || i == numNodes - 2)
+        if (x <= b.x || i == numNodes - 2)
         {
             const auto span = std::max (1.0e-5f, b.x - a.x);
-            const auto t = juce::jlimit (0.0f, 1.0f, (p - a.x) / span);
-            const auto exp = std::pow (4.0f, -juce::jlimit (-1.0f, 1.0f, a.curve));
-            const auto shaped = std::pow (t, exp);
+            const auto t = juce::jlimit (0.0f, 1.0f, (x - a.x) / span);
+            const auto shaped = std::abs (a.curve) < 0.001f ? t : std::pow (t, std::pow (3.5f, -a.curve));
             return a.y + (b.y - a.y) * shaped;
         }
     }
     return nodes[static_cast<std::size_t> (numNodes - 1)].y;
 }
 
+// =====================================================================================================================
 void DrawableLfo::prepare (double newSampleRate) noexcept
 {
     sampleRate = std::max (8000.0, newSampleRate);
@@ -230,6 +238,7 @@ void DrawableLfo::prepare (double newSampleRate) noexcept
 void DrawableLfo::trigger (float phaseOffset) noexcept
 {
     phase = phaseOffset - std::floor (phaseOffset);
+    elapsedSec = 0.0f;
     finished = false;
 }
 
@@ -238,52 +247,52 @@ void DrawableLfo::reset() noexcept
     phase = 0.0f;
     smoothed = 0.0f;
     currentOut = 0.0f;
+    elapsedSec = 0.0f;
     finished = false;
 }
 
 float DrawableLfo::hzForSync (LfoSyncRate sync, float freeHz, double bpm) noexcept
 {
-    const auto safeBpm = std::clamp (static_cast<float> (bpm), 30.0f, 300.0f);
-    const auto quarterHz = safeBpm / 60.0f;
+    const auto bps = static_cast<float> (std::clamp (bpm, 20.0, 300.0) / 60.0);
     switch (sync)
     {
         case LfoSyncRate::freeHz:
-            return std::clamp (freeHz, 0.05f, 40.0f);
+            return std::clamp (freeHz, 0.02f, 64.0f);
         case LfoSyncRate::bar4:
-            return quarterHz / 16.0f;
+            return bps / 16.0f;
         case LfoSyncRate::bar2:
-            return quarterHz / 8.0f;
+            return bps / 8.0f;
         case LfoSyncRate::bar1:
-            return quarterHz / 4.0f;
+            return bps / 4.0f;
         case LfoSyncRate::halfDot:
-            return quarterHz / 3.0f;
+            return bps / 3.0f;
         case LfoSyncRate::half:
-            return quarterHz / 2.0f;
+            return bps / 2.0f;
         case LfoSyncRate::quarterDot:
-            return quarterHz / 1.5f;
+            return bps / 1.5f;
         case LfoSyncRate::quarter:
-            return quarterHz;
+            return bps;
         case LfoSyncRate::quarterTrip:
-            return quarterHz * 1.5f;
+            return bps * 1.5f;
         case LfoSyncRate::eighthDot:
-            return quarterHz * (4.0f / 3.0f);
+            return bps * (4.0f / 3.0f);
         case LfoSyncRate::eighth:
-            return quarterHz * 2.0f;
+            return bps * 2.0f;
         case LfoSyncRate::eighthTrip:
-            return quarterHz * 3.0f;
+            return bps * 3.0f;
         case LfoSyncRate::sixteenth:
-            return quarterHz * 4.0f;
+            return bps * 4.0f;
         case LfoSyncRate::sixteenthTrip:
-            return quarterHz * 6.0f;
+            return bps * 6.0f;
         case LfoSyncRate::thirtySecond:
-            return quarterHz * 8.0f;
+            return bps * 8.0f;
         case LfoSyncRate::count:
             break;
     }
-    return quarterHz * 2.0f;
+    return freeHz;
 }
 
-float DrawableLfo::processSample (const LfoParams& params, const LfoShape& shape, double bpm) noexcept
+float DrawableLfo::processSample (const LfoParams& params, const LfoShape& shape, double bpm, float rateMul) noexcept
 {
     if (params.mode == LfoMode::off)
     {
@@ -291,12 +300,20 @@ float DrawableLfo::processSample (const LfoParams& params, const LfoShape& shape
         return 0.0f;
     }
 
-    const auto hz = hzForSync (params.sync, params.rateHz, bpm);
-    const auto inc = hz / static_cast<float> (sampleRate);
+    const float dt = 1.0f / static_cast<float> (sampleRate);
+    elapsedSec += dt;
 
+    // Serum/Vital Delay stage
+    if (params.delaySec > 1.0e-4f && elapsedSec < params.delaySec)
+    {
+        currentOut = 0.0f;
+        return 0.0f;
+    }
+
+    const auto hz = std::clamp (hzForSync (params.sync, params.rateHz, bpm) * rateMul, 0.01f, 80.0f);
     if (! finished)
     {
-        phase += inc;
+        phase += hz * dt;
         if (phase >= 1.0f)
         {
             if (params.mode == LfoMode::envelope)
@@ -312,9 +329,104 @@ float DrawableLfo::processSample (const LfoParams& params, const LfoShape& shape
     }
 
     const auto raw = shape.evaluate (phase);
-    const auto coeff = 1.0f - std::clamp (params.smooth * 0.992f, 0.0f, 0.992f);
-    smoothed += coeff * (raw - smoothed);
-    currentOut = params.bipolar ? (smoothed * 2.0f - 1.0f) : smoothed;
+    const auto smoothCoeff = params.smooth > 1.0e-4f
+                                 ? (1.0f - std::exp (-1.0f / (static_cast<float> (sampleRate) * params.smooth * 0.05f)))
+                                 : 1.0f;
+    smoothed += smoothCoeff * (raw - smoothed);
+
+    float out = params.bipolar ? (smoothed * 2.0f - 1.0f) : smoothed;
+
+    // Serum/Vital Rise / Fade-in envelope
+    if (params.riseSec > 1.0e-4f)
+    {
+        const float activeTime = std::max (0.0f, elapsedSec - params.delaySec);
+        const float riseGain = juce::jlimit (0.0f, 1.0f, activeTime / params.riseSec);
+        out *= riseGain;
+    }
+
+    currentOut = out;
+    return out;
+}
+
+// =====================================================================================================================
+void RandomGenerator::prepare (double newSampleRate) noexcept
+{
+    sampleRate = std::max (8000.0, newSampleRate);
+}
+
+void RandomGenerator::reset (std::uint32_t seed) noexcept
+{
+    rng = seed != 0u ? seed : 0x71c3a925u;
+    phase = 0.0f;
+    prevVal = nextRand01();
+    targetVal = nextRand01();
+    lx = 1.0f + 5.0f * prevVal;
+    ly = 1.0f;
+    lz = 20.0f;
+    currentOut = 0.0f;
+}
+
+float RandomGenerator::nextRand01() noexcept
+{
+    rng ^= rng << 13;
+    rng ^= rng >> 17;
+    rng ^= rng << 5;
+    if (rng == 0u)
+        rng = 0x9e3779b9u;
+    return static_cast<float> (rng & 0x00ffffffu) * (1.0f / 16777216.0f);
+}
+
+float RandomGenerator::processSample (const RandomParams& params, double bpm) noexcept
+{
+    const auto hz = DrawableLfo::hzForSync (params.sync, params.rateHz, bpm);
+    const float inc = hz / static_cast<float> (sampleRate);
+    phase += inc;
+    if (phase >= 1.0f)
+    {
+        phase -= std::floor (phase);
+        prevVal = targetVal;
+        targetVal = nextRand01();
+    }
+
+    float val01 = 0.5f;
+    switch (params.style)
+    {
+        case RandomStyle::perlin:
+        {
+            // Quintic Perlin smoothstep between random lattice points!
+            const float t = phase;
+            const float s = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+            val01 = prevVal + (targetVal - prevVal) * s;
+            break;
+        }
+        case RandomStyle::sampleHold:
+            val01 = prevVal;
+            break;
+
+        case RandomStyle::sineInterp:
+        {
+            const float s = 0.5f - 0.5f * std::cos (kPi * phase);
+            val01 = prevVal + (targetVal - prevVal) * s;
+            break;
+        }
+        case RandomStyle::lorenz:
+        {
+            // Classic Vital Lorenz Chaotic Attractor!
+            const float dt = std::clamp (hz * 2.2f / static_cast<float> (sampleRate), 1.0e-5f, 0.012f);
+            const float dx = 10.0f * (ly - lx);
+            const float dy = lx * (28.0f - lz) - ly;
+            const float dz = lx * ly - (8.0f / 3.0f) * lz;
+            lx = std::clamp (lx + dx * dt, -30.0f, 30.0f);
+            ly = std::clamp (ly + dy * dt, -30.0f, 30.0f);
+            lz = std::clamp (lz + dz * dt, 0.0f, 60.0f);
+            val01 = std::clamp ((lx + 22.0f) / 44.0f, 0.0f, 1.0f);
+            break;
+        }
+        case RandomStyle::count:
+            break;
+    }
+
+    currentOut = params.bipolar ? (val01 * 2.0f - 1.0f) : val01;
     return currentOut;
 }
 } // namespace subforge::dsp

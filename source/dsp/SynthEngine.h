@@ -6,64 +6,79 @@
 #include "dsp/Modulators.h"
 #include "dsp/Oscillator.h"
 #include "dsp/WavetableBank.h"
+#include "dsp/WavetableEditor.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_dsp/juce_dsp.h>
 
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 
 namespace subforge::dsp
 {
-inline constexpr int kMaxVoices = 16;
+inline constexpr int kMaxVoices = 32;
 inline constexpr int kScopeSize = 1024;
 inline constexpr int kNumEnvs = 3;
-inline constexpr int kNumLfos = 4;
+inline constexpr int kNumLfos = 6;
+inline constexpr int kNumRandoms = 2;
 
 struct SynthParams
 {
-    // Global voice / bass performance
-    bool monoMode = true; // Bassline default: tight mono + legato glide!
+    // Global voice / quality / performance
+    bool monoMode = true;
     bool legatoMode = true;
+    bool alwaysGlide = false;
     float glideSec = 0.045f;
-    int pitchBendRange = 12; // +-12 semitones (huge bass pitch dives!)
+    int maxVoices = 16;      // 1..32 polyphony limit
+    int oversampling = 0;    // 0 = 1x, 1 = 2x, 2 = 4x (Serum/Vital Oversampling!)
+    int pitchBendRange = 12; // +-12 semitones
     float masterGainDb = -3.0f;
 
-    // Oscillators
-    int oscATable = 2; // Reese Dirt default
+    // 3 Full Wavetable Oscillators (Vital/Serum+)
+    int oscATable = 2;
     OscParams oscA {};
-    int oscBTable = 5; // FM Growl default
+    int oscBTable = 5;
     OscParams oscB {};
+    int oscCTable = 0;
+    OscParams oscC {};
 
+    // Dedicated Sub
     bool subEnabled = true;
     SubShape subShape = SubShape::sine;
-    int subOctave = -1; // -2..0
+    int subOctave = -1;
     float subPhase = 0.0f;
     float subDrive = 0.1f;
     float subLevel = 0.65f;
-    bool subDirectOut = true; // bypasses filter + FX for rock-solid clean mono sub!
+    bool subDirectOut = true;
 
+    // Sampler / Noise
     bool noiseEnabled = false;
     NoiseType noiseType = NoiseType::subClick;
     float noiseColor = 0.55f;
+    float noisePitch = 0.0f;
+    bool noiseKeytrack = false;
+    bool noiseOneShot = false;
     float noiseLevel = 0.25f;
 
-    // Dual Filters
-    bool filterParallel = false; // false = serial (F1 -> F2), true = parallel
-    bool oscAToF1 = true, oscBToF1 = true, subToF1 = false, noiseToF1 = true;
+    // Dual Filters + Routing
+    bool filterParallel = false;
+    bool oscAToF1 = true, oscBToF1 = true, oscCToF1 = true, subToF1 = false, noiseToF1 = true;
     FilterParams filter1 {};
     FilterParams filter2 {};
 
-    // Modulators
+    // Modulators (3 Envs, 6 LFOs, 2 Randoms, 4 Macros)
     std::array<EnvelopeParams, kNumEnvs> envs {};
     std::array<LfoParams, kNumLfos> lfos {};
+    std::array<RandomParams, kNumRandoms> randoms {};
     std::array<float, 4> macros { 0.0f, 0.0f, 0.0f, 0.0f };
 
-    // FX Rack
+    // 9-Slot Reorderable FX Rack
     FxParams fx {};
 };
 
-// Complete real-time safe polyphonic/mono bassline wavetable synthesizer engine.
+// Complete real-time safe 32-voice Serum 1 + Vital feature-parity wavetable synthesizer engine.
 class SynthEngine
 {
 public:
@@ -77,15 +92,25 @@ public:
 
     WavetableBank& getWavetableBank() noexcept { return bank; }
     const WavetableBank& getWavetableBank() const noexcept { return bank; }
+    WavetableEditorEngine& getWavetableEditor() noexcept { return wtEditor; }
+    const WavetableEditorEngine& getWavetableEditor() const noexcept { return wtEditor; }
     ModMatrix& getModMatrix() noexcept { return modMatrix; }
     const ModMatrix& getModMatrix() const noexcept { return modMatrix; }
     const BassFxRack& getFxRack() const noexcept { return fxRack; }
+
+    // Custom Noise/Sampler .wav playback
+    void setNoiseSample (NoiseSamplePtr sample);
+    NoiseSamplePtr getNoiseSample() const;
 
     // Editable LFO shapes (double-buffered for lock-free audio reads).
     void setLfoShape (int lfoIndex, const LfoShape& shape);
     LfoShape getLfoShape (int lfoIndex) const;
 
-    // Live GUI telemetry (lock-free atomics + ring buffer).
+    // Dynamic FX Rack signal-chain order (double-buffered for lock-free audio reads).
+    void setFxOrder (const std::array<FxSlotId, kNumFxSlots>& order);
+    std::array<FxSlotId, kNumFxSlots> getFxOrder() const;
+
+    // Live GUI telemetry
     int getActiveVoiceCount() const noexcept { return activeVoices.load (std::memory_order_relaxed); }
     float getMasterPeakL() const noexcept { return meterPeakL.load (std::memory_order_relaxed); }
     float getMasterPeakR() const noexcept { return meterPeakR.load (std::memory_order_relaxed); }
@@ -96,7 +121,6 @@ public:
             std::memory_order_relaxed);
     }
 
-    // Copies the most recent kScopeSize mono samples into `dest` for GUI Oscilloscope & FFT Spectrum.
     void copyScopeSamples (std::array<float, kScopeSize>& dest) const noexcept;
 
 private:
@@ -106,41 +130,59 @@ private:
         bool held = false;
         int midiNote = 36;
         float velocity = 1.0f;
-        float currentNote = 36.0f; // smoothed for portamento glide
+        float currentNote = 36.0f;
         float targetNote = 36.0f;
         float chaosVal = 0.5f;
         std::uint64_t age = 0;
 
         WavetableOscillator oscA;
         WavetableOscillator oscB;
+        WavetableOscillator oscC;
         SubOscillator sub;
         NoiseOscillator noise;
         BassFilter filter1;
         BassFilter filter2;
         std::array<Envelope, kNumEnvs> envs {};
         std::array<DrawableLfo, kNumLfos> lfos {};
+        std::array<RandomGenerator, kNumRandoms> randoms {};
     };
 
     void handleMidiEvent (const juce::MidiMessage& msg, const SynthParams& params);
     void startVoice (Voice& v, int note, float vel, bool legatoRetrigger, const SynthParams& params);
     Voice& allocateVoice (int note, const SynthParams& params);
+    void prepareAtRate (double rate);
+    void renderCore (float* outL, float* outR, int numSamples, const juce::MidiBuffer& midi, const SynthParams& params,
+                     double bpm, int osFactor);
 
-    double sampleRate = 48000.0;
+    double hostSampleRate = 48000.0;
+    double renderSampleRate = 48000.0;
+    int currentOsOrder = 0; // 0 = 1x, 1 = 2x, 2 = 4x
+
     WavetableBank bank;
+    WavetableEditorEngine wtEditor;
     ModMatrix modMatrix;
     BassFxRack fxRack;
 
+    std::unique_ptr<juce::dsp::Oversampling<float>> oversampler2x;
+    std::unique_ptr<juce::dsp::Oversampling<float>> oversampler4x;
+    juce::MidiBuffer scaledMidi;
+
     std::array<Voice, kMaxVoices> voices {};
-    std::array<int, 16> heldNoteStack {}; // mono legato note stack
+    std::array<int, 32> heldNoteStack {};
     int heldNoteCount = 0;
     std::uint64_t voiceCounter = 0;
     std::uint32_t rng = 0x2468ace1u;
-    float pitchBendNorm = 0.0f; // -1..+1
-    float modWheel = 0.0f;      // 0..1
+    float pitchBendNorm = 0.0f;
+    float modWheel = 0.0f;
+    float aftertouch = 0.0f;
 
-    // Double-buffered LFO shapes
+    // Double-buffered LFO shapes, FX order, and Noise sample
     std::array<std::array<LfoShape, kNumLfos>, 2> lfoShapes {};
     std::atomic<int> activeShapeBuf { 0 };
+    std::array<std::array<FxSlotId, kNumFxSlots>, 2> fxOrders {};
+    std::atomic<int> activeFxOrderBuf { 0 };
+    std::array<NoiseSamplePtr, 2> noiseSamples {};
+    std::atomic<int> activeNoiseSampleBuf { 0 };
 
     // Lock-free telemetry
     std::atomic<int> activeVoices { 0 };

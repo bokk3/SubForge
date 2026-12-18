@@ -17,7 +17,7 @@ inline float nextRand (std::uint32_t& s) noexcept
     s ^= s << 13;
     s ^= s >> 17;
     s ^= s << 5;
-    if (s == 0)
+    if (s == 0u)
         s = 0x13579bdfu;
     return static_cast<float> (s & 0x00ffffffu) * (1.0f / 16777216.0f);
 }
@@ -25,9 +25,9 @@ inline float nextRand (std::uint32_t& s) noexcept
 
 SynthEngine::SynthEngine()
 {
-    // Initialize musical default LFO shapes (Wobble, Saw Down, Pluck, Neuro Gate).
     const std::array<LfoShapePreset, kNumLfos> defaults { LfoShapePreset::wobble, LfoShapePreset::sawDown,
-                                                          LfoShapePreset::pluck, LfoShapePreset::neuroGate };
+                                                          LfoShapePreset::pluck,  LfoShapePreset::neuroGate,
+                                                          LfoShapePreset::sine,   LfoShapePreset::stepBass };
     for (int i = 0; i < kNumLfos; ++i)
     {
         const auto shape = LfoShape::makePreset (defaults[static_cast<std::size_t> (i)]);
@@ -35,27 +35,53 @@ SynthEngine::SynthEngine()
         lfoShapes[1][static_cast<std::size_t> (i)] = shape;
         lfoPhases[static_cast<std::size_t> (i)].store (0.0f, std::memory_order_relaxed);
     }
+
+    const std::array<FxSlotId, kNumFxSlots> defOrder { FxSlotId::distortion, FxSlotId::ott,    FxSlotId::hyperDimension,
+                                                       FxSlotId::flanger,    FxSlotId::phaser, FxSlotId::delay,
+                                                       FxSlotId::reverb,     FxSlotId::eq,     FxSlotId::fxFilter };
+    fxOrders[0] = defOrder;
+    fxOrders[1] = defOrder;
+
     for (auto& s : scopeRing)
         s.store (0.0f, std::memory_order_relaxed);
 }
 
-void SynthEngine::prepare (double newSampleRate, int)
+void SynthEngine::prepareAtRate (double rate)
 {
-    sampleRate = std::max (8000.0, newSampleRate);
+    renderSampleRate = std::max (8000.0, rate);
     for (auto& v : voices)
     {
-        v.oscA.prepare (sampleRate);
-        v.oscB.prepare (sampleRate);
-        v.sub.prepare (sampleRate);
-        v.noise.prepare (sampleRate);
-        v.filter1.prepare (sampleRate);
-        v.filter2.prepare (sampleRate);
+        v.oscA.prepare (renderSampleRate);
+        v.oscB.prepare (renderSampleRate);
+        v.oscC.prepare (renderSampleRate);
+        v.sub.prepare (renderSampleRate);
+        v.noise.prepare (renderSampleRate);
+        v.filter1.prepare (renderSampleRate);
+        v.filter2.prepare (renderSampleRate);
         for (auto& e : v.envs)
-            e.prepare (sampleRate);
+            e.prepare (renderSampleRate);
         for (auto& l : v.lfos)
-            l.prepare (sampleRate);
+            l.prepare (renderSampleRate);
+        for (auto& r : v.randoms)
+            r.prepare (renderSampleRate);
     }
-    fxRack.prepare (sampleRate);
+    fxRack.prepare (renderSampleRate);
+}
+
+void SynthEngine::prepare (double newSampleRate, int maxBlockSize)
+{
+    hostSampleRate = std::max (8000.0, newSampleRate);
+    currentOsOrder = 0;
+
+    oversampler2x = std::make_unique<juce::dsp::Oversampling<float>> (
+        2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
+    oversampler4x = std::make_unique<juce::dsp::Oversampling<float>> (
+        2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
+    const auto prepBlock = static_cast<std::size_t> (std::max (64, maxBlockSize));
+    oversampler2x->initProcessing (prepBlock);
+    oversampler4x->initProcessing (prepBlock);
+
+    prepareAtRate (hostSampleRate);
     reset();
 }
 
@@ -71,14 +97,34 @@ void SynthEngine::reset()
             e.reset();
         for (auto& l : v.lfos)
             l.reset();
+        for (auto& r : v.randoms)
+            r.reset (++rng);
     }
     heldNoteCount = 0;
     pitchBendNorm = 0.0f;
+    aftertouch = 0.0f;
     fxRack.reset();
+    if (oversampler2x != nullptr)
+        oversampler2x->reset();
+    if (oversampler4x != nullptr)
+        oversampler4x->reset();
     activeVoices.store (0, std::memory_order_relaxed);
     meterPeakL.store (0.0f, std::memory_order_relaxed);
     meterPeakR.store (0.0f, std::memory_order_relaxed);
     meterCorr.store (1.0f, std::memory_order_relaxed);
+}
+
+void SynthEngine::setNoiseSample (NoiseSamplePtr sample)
+{
+    const auto cur = activeNoiseSampleBuf.load (std::memory_order_relaxed);
+    const auto next = 1 - cur;
+    noiseSamples[static_cast<std::size_t> (next)] = std::move (sample);
+    activeNoiseSampleBuf.store (next, std::memory_order_release);
+}
+
+NoiseSamplePtr SynthEngine::getNoiseSample() const
+{
+    return noiseSamples[static_cast<std::size_t> (activeNoiseSampleBuf.load (std::memory_order_acquire))];
 }
 
 void SynthEngine::setLfoShape (int lfoIndex, const LfoShape& shape)
@@ -100,6 +146,19 @@ LfoShape SynthEngine::getLfoShape (int lfoIndex) const
                     [static_cast<std::size_t> (lfoIndex)];
 }
 
+void SynthEngine::setFxOrder (const std::array<FxSlotId, kNumFxSlots>& order)
+{
+    const auto cur = activeFxOrderBuf.load (std::memory_order_relaxed);
+    const auto next = 1 - cur;
+    fxOrders[static_cast<std::size_t> (next)] = order;
+    activeFxOrderBuf.store (next, std::memory_order_release);
+}
+
+std::array<FxSlotId, kNumFxSlots> SynthEngine::getFxOrder() const
+{
+    return fxOrders[static_cast<std::size_t> (activeFxOrderBuf.load (std::memory_order_acquire))];
+}
+
 void SynthEngine::copyScopeSamples (std::array<float, kScopeSize>& dest) const noexcept
 {
     const auto w = scopeWrite.load (std::memory_order_acquire);
@@ -115,17 +174,17 @@ SynthEngine::Voice& SynthEngine::allocateVoice (int note, const SynthParams& par
     if (params.monoMode)
         return voices[0];
 
-    // Prefer re-using an idle voice, or same MIDI note, otherwise steal oldest.
-    for (auto& v : voices)
-        if (! v.active)
-            return v;
-    for (auto& v : voices)
-        if (v.midiNote == note)
-            return v;
+    const int limit = juce::jlimit (1, kMaxVoices, params.maxVoices);
+    for (int i = 0; i < limit; ++i)
+        if (! voices[static_cast<std::size_t> (i)].active)
+            return voices[static_cast<std::size_t> (i)];
+    for (int i = 0; i < limit; ++i)
+        if (voices[static_cast<std::size_t> (i)].midiNote == note)
+            return voices[static_cast<std::size_t> (i)];
     Voice* oldest = &voices[0];
-    for (auto& v : voices)
-        if (v.age < oldest->age)
-            oldest = &v;
+    for (int i = 1; i < limit; ++i)
+        if (voices[static_cast<std::size_t> (i)].age < oldest->age)
+            oldest = &voices[static_cast<std::size_t> (i)];
     return *oldest;
 }
 
@@ -140,19 +199,23 @@ void SynthEngine::startVoice (Voice& v, int note, float vel, bool legatoRetrigge
     v.age = ++voiceCounter;
     v.chaosVal = nextRand (rng);
 
-    if (! wasActive || params.glideSec <= 0.001f || (! params.monoMode && ! legatoRetrigger))
+    const bool shouldGlide = params.glideSec > 0.001f && (params.alwaysGlide || (wasActive && params.monoMode));
+    if (! shouldGlide)
         v.currentNote = v.targetNote;
 
     if (! legatoRetrigger || ! wasActive)
     {
         v.oscA.reset (params.oscA.phaseOffset, params.oscA.phaseRandom, rng);
         v.oscB.reset (params.oscB.phaseOffset, params.oscB.phaseRandom, rng);
+        v.oscC.reset (params.oscC.phaseOffset, params.oscC.phaseRandom, rng);
         v.sub.reset (params.subPhase);
         v.noise.trigger();
         if (! wasActive)
         {
             v.filter1.reset();
             v.filter2.reset();
+            for (auto& r : v.randoms)
+                r.reset (++rng);
         }
         for (int e = 0; e < kNumEnvs; ++e)
             v.envs[static_cast<std::size_t> (e)].noteOn (params.envs[static_cast<std::size_t> (e)], ! wasActive);
@@ -174,13 +237,11 @@ void SynthEngine::handleMidiEvent (const juce::MidiMessage& msg, const SynthPara
         if (params.monoMode)
         {
             const bool hadHeld = heldNoteCount > 0;
-            // Push onto mono legato stack.
             if (heldNoteCount < static_cast<int> (heldNoteStack.size()))
                 heldNoteStack[static_cast<std::size_t> (heldNoteCount++)] = note;
             else
                 heldNoteStack[heldNoteStack.size() - 1] = note;
 
-            // Silence any poly voices > 0 when switching into mono mode.
             for (int i = 1; i < kMaxVoices; ++i)
                 voices[static_cast<std::size_t> (i)].active = false;
 
@@ -197,7 +258,6 @@ void SynthEngine::handleMidiEvent (const juce::MidiMessage& msg, const SynthPara
         const auto note = msg.getNoteNumber();
         if (params.monoMode)
         {
-            // Remove released note from stack; if another note is still held, glide back to it!
             for (int i = 0; i < heldNoteCount; ++i)
             {
                 if (heldNoteStack[static_cast<std::size_t> (i)] == note)
@@ -242,6 +302,14 @@ void SynthEngine::handleMidiEvent (const juce::MidiMessage& msg, const SynthPara
     {
         modWheel = static_cast<float> (msg.getControllerValue()) / 127.0f;
     }
+    else if (msg.isChannelPressure())
+    {
+        aftertouch = static_cast<float> (msg.getChannelPressureValue()) / 127.0f;
+    }
+    else if (msg.isAftertouch())
+    {
+        aftertouch = static_cast<float> (msg.getAfterTouchValue()) / 127.0f;
+    }
     else if (msg.isAllNotesOff() || msg.isAllSoundOff())
     {
         heldNoteCount = 0;
@@ -257,22 +325,19 @@ void SynthEngine::handleMidiEvent (const juce::MidiMessage& msg, const SynthPara
     }
 }
 
-void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi,
-                               const SynthParams& params, double bpm)
+void SynthEngine::renderCore (float* outL, float* outR, int numSamples, const juce::MidiBuffer& midi,
+                              const SynthParams& params, double bpm, int osFactor)
 {
-    juce::ScopedNoDenormals noDenormals;
-    const auto numSamples = buffer.getNumSamples();
-    const auto numChannels = buffer.getNumChannels();
-    buffer.clear();
-    if (numSamples <= 0 || numChannels <= 0)
-        return;
-
     const auto wtA = bank.getTable (params.oscATable);
     const auto wtB = bank.getTable (params.oscBTable);
+    const auto wtC = bank.getTable (params.oscCTable);
+    const auto noiseSample = getNoiseSample();
     const auto& shapes = lfoShapes[static_cast<std::size_t> (activeShapeBuf.load (std::memory_order_acquire))];
+    const auto fxOrder = getFxOrder();
+
     const auto glideCoeff =
         params.glideSec > 0.0005f
-            ? (1.0f - std::exp (-1.0f / (static_cast<float> (sampleRate) * params.glideSec * 0.25f)))
+            ? (1.0f - std::exp (-1.0f / (static_cast<float> (renderSampleRate) * params.glideSec * 0.25f)))
             : 1.0f;
     const auto masterGain = std::pow (10.0f, params.masterGainDb * 0.05f);
 
@@ -285,13 +350,10 @@ void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::Mid
     ModSourceValues lastSources {};
     bool publishedVoiceTelemetry = false;
     int wScope = scopeWrite.load (std::memory_order_relaxed);
-
-    auto* outL = buffer.getWritePointer (0);
-    auto* outR = numChannels > 1 ? buffer.getWritePointer (1) : nullptr;
+    const int voiceLimit = params.monoMode ? 1 : juce::jlimit (1, kMaxVoices, params.maxVoices);
 
     for (int s = 0; s < numSamples; ++s)
     {
-        // Sample-accurate MIDI dispatch.
         while (midiIt != midiEnd && (*midiIt).samplePosition <= s)
         {
             handleMidiEvent ((*midiIt).getMessage(), params);
@@ -301,16 +363,14 @@ void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::Mid
         float mixL = 0.0f, mixR = 0.0f;
         float directSubSum = 0.0f;
 
-        for (int vi = 0; vi < kMaxVoices; ++vi)
+        for (int vi = 0; vi < voiceLimit; ++vi)
         {
             auto& v = voices[static_cast<std::size_t> (vi)];
             if (! v.active)
                 continue;
 
-            // Glide pitch smoothly.
             v.currentNote += glideCoeff * (v.targetNote - v.currentNote);
 
-            // Advance modulators.
             ModSourceValues src {};
             for (int e = 0; e < kNumEnvs; ++e)
                 src[static_cast<std::size_t> (ModSource::env1) + static_cast<std::size_t> (e)] =
@@ -322,10 +382,21 @@ void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::Mid
                 continue;
             }
 
+            // Modulated LFO 1 & 2 rates from previous offset snapshot
+            const float lfo1Mul = std::pow (2.0f, lastOffsets[static_cast<std::size_t> (ModDest::lfo1Rate)] * 4.0f);
+            const float lfo2Mul = std::pow (2.0f, lastOffsets[static_cast<std::size_t> (ModDest::lfo2Rate)] * 4.0f);
             for (int l = 0; l < kNumLfos; ++l)
+            {
+                const float rMul = (l == 0) ? lfo1Mul : (l == 1 ? lfo2Mul : 1.0f);
                 src[static_cast<std::size_t> (ModSource::lfo1) + static_cast<std::size_t> (l)] =
-                    v.lfos[static_cast<std::size_t> (l)].processSample (params.lfos[static_cast<std::size_t> (l)],
-                                                                        shapes[static_cast<std::size_t> (l)], bpm);
+                    v.lfos[static_cast<std::size_t> (l)].processSample (
+                        params.lfos[static_cast<std::size_t> (l)], shapes[static_cast<std::size_t> (l)], bpm, rMul);
+            }
+
+            for (int r = 0; r < kNumRandoms; ++r)
+                src[static_cast<std::size_t> (ModSource::random1) + static_cast<std::size_t> (r)] =
+                    v.randoms[static_cast<std::size_t> (r)].processSample (params.randoms[static_cast<std::size_t> (r)],
+                                                                           bpm);
 
             src[static_cast<std::size_t> (ModSource::macro1)] = params.macros[0];
             src[static_cast<std::size_t> (ModSource::macro2)] = params.macros[1];
@@ -333,6 +404,8 @@ void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::Mid
             src[static_cast<std::size_t> (ModSource::macro4)] = params.macros[3];
             src[static_cast<std::size_t> (ModSource::velocity)] = v.velocity;
             src[static_cast<std::size_t> (ModSource::modWheel)] = modWheel;
+            src[static_cast<std::size_t> (ModSource::aftertouch)] = aftertouch;
+            src[static_cast<std::size_t> (ModSource::pitchBend)] = 0.5f + 0.5f * pitchBendNorm;
             src[static_cast<std::size_t> (ModSource::keytrack)] =
                 std::clamp ((v.currentNote - 24.0f) / 60.0f, 0.0f, 1.0f);
             src[static_cast<std::size_t> (ModSource::chaos)] = v.chaosVal;
@@ -350,10 +423,12 @@ void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::Mid
                                                                    std::memory_order_relaxed);
             }
 
-            const auto pitchNote = v.currentNote + pitchBendNorm * static_cast<float> (params.pitchBendRange);
+            const auto globalSemi = mod[static_cast<std::size_t> (ModDest::globalPitch)] * 24.0f;
+            const auto pitchNote =
+                v.currentNote + pitchBendNorm * static_cast<float> (params.pitchBendRange) + globalSemi;
             const auto baseHz = midiToHz (pitchNote);
 
-            // Sub Oscillator first (so OSC A/B can audio-rate FM from phase-locked Sub!).
+            // Sub Oscillator first (for audio-rate FM from phase-locked Sub!)
             float subSample = 0.0f;
             if (params.subEnabled)
             {
@@ -365,29 +440,30 @@ void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::Mid
                 subSample = v.sub.processSample (subHz, params.subShape, subDrive) * subLvl;
             }
 
-            // Build modulated OSC A & B params.
-            auto pA = params.oscA;
-            pA.wtPos = std::clamp (pA.wtPos + mod[static_cast<std::size_t> (ModDest::oscAWtPos)], 0.0f, 1.0f);
-            pA.warpAmount = std::clamp (pA.warpAmount + mod[static_cast<std::size_t> (ModDest::oscAWarp)], 0.0f, 1.0f);
-            pA.unisonDetune =
-                std::clamp (pA.unisonDetune + mod[static_cast<std::size_t> (ModDest::oscADetune)], 0.0f, 1.0f);
-            pA.level = std::clamp (pA.level + mod[static_cast<std::size_t> (ModDest::oscALevel)], 0.0f, 1.0f);
-            pA.pitchSemi += mod[static_cast<std::size_t> (ModDest::oscAPitch)] * 24.0f;
-            pA.pan = std::clamp (pA.pan + mod[static_cast<std::size_t> (ModDest::oscAPan)], -1.0f, 1.0f);
+            auto modOsc = [&mod] (OscParams p, ModDest posD, ModDest warpD, ModDest specD, ModDest detD, ModDest lvlD,
+                                  ModDest pitchD, ModDest panD)
+            {
+                p.wtPos = std::clamp (p.wtPos + mod[static_cast<std::size_t> (posD)], 0.0f, 1.0f);
+                p.warpAmount = std::clamp (p.warpAmount + mod[static_cast<std::size_t> (warpD)], 0.0f, 1.0f);
+                p.spectralAmount = std::clamp (p.spectralAmount + mod[static_cast<std::size_t> (specD)], 0.0f, 1.0f);
+                p.unisonDetune = std::clamp (p.unisonDetune + mod[static_cast<std::size_t> (detD)], 0.0f, 1.0f);
+                p.level = std::clamp (p.level + mod[static_cast<std::size_t> (lvlD)], 0.0f, 1.0f);
+                p.pitchSemi += mod[static_cast<std::size_t> (pitchD)] * 24.0f;
+                p.pan = std::clamp (p.pan + mod[static_cast<std::size_t> (panD)], -1.0f, 1.0f);
+                return p;
+            };
 
-            auto pB = params.oscB;
-            pB.wtPos = std::clamp (pB.wtPos + mod[static_cast<std::size_t> (ModDest::oscBWtPos)], 0.0f, 1.0f);
-            pB.warpAmount = std::clamp (pB.warpAmount + mod[static_cast<std::size_t> (ModDest::oscBWarp)], 0.0f, 1.0f);
-            pB.unisonDetune =
-                std::clamp (pB.unisonDetune + mod[static_cast<std::size_t> (ModDest::oscBDetune)], 0.0f, 1.0f);
-            pB.level = std::clamp (pB.level + mod[static_cast<std::size_t> (ModDest::oscBLevel)], 0.0f, 1.0f);
-            pB.pitchSemi += mod[static_cast<std::size_t> (ModDest::oscBPitch)] * 24.0f;
-            pB.pan = std::clamp (pB.pan + mod[static_cast<std::size_t> (ModDest::oscBPan)], -1.0f, 1.0f);
+            const auto pA = modOsc (params.oscA, ModDest::oscAWtPos, ModDest::oscAWarp, ModDest::oscASpectral,
+                                    ModDest::oscADetune, ModDest::oscALevel, ModDest::oscAPitch, ModDest::oscAPan);
+            const auto pB = modOsc (params.oscB, ModDest::oscBWtPos, ModDest::oscBWarp, ModDest::oscBSpectral,
+                                    ModDest::oscBDetune, ModDest::oscBLevel, ModDest::oscBPitch, ModDest::oscBPan);
+            const auto pC = modOsc (params.oscC, ModDest::oscCWtPos, ModDest::oscCWarp, ModDest::oscCSpectral,
+                                    ModDest::oscCDetune, ModDest::oscCLevel, ModDest::oscCPitch, ModDest::oscCPan);
 
             float aL = 0.0f, aR = 0.0f, aCenter = 0.0f;
             float bL = 0.0f, bR = 0.0f, bCenter = 0.0f;
+            float cL = 0.0f, cR = 0.0f, cCenter = 0.0f;
 
-            // Evaluate modulator osc first if cross-FM/RM is active so OSC A can be FM'd by OSC B (classic Serum!).
             const bool aModsFromB = pA.warpMode == WarpMode::fmCross || pA.warpMode == WarpMode::rmCross;
             if (aModsFromB)
             {
@@ -403,82 +479,59 @@ void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::Mid
                 if (wtB != nullptr)
                     v.oscB.processSample (*wtB, pB, baseHz, aCenter, subSample, bL, bR, bCenter);
             }
+            if (wtC != nullptr)
+                v.oscC.processSample (*wtC, pC, baseHz, aCenter, subSample, cL, cR, cCenter);
 
             float nL = 0.0f, nR = 0.0f;
             if (params.noiseEnabled)
             {
                 const auto nLvl =
                     std::clamp (params.noiseLevel + mod[static_cast<std::size_t> (ModDest::noiseLevel)], 0.0f, 1.0f);
-                v.noise.processSample (params.noiseType, params.noiseColor, nL, nR);
+                v.noise.processSample (params.noiseType, params.noiseColor, params.noisePitch, params.noiseKeytrack,
+                                       params.noiseOneShot, pitchNote, noiseSample.get(), nL, nR);
                 nL *= nLvl;
                 nR *= nLvl;
             }
 
-            // Route oscillators to Filter 1 (or dry bypass).
             float f1L = 0.0f, f1R = 0.0f;
             float dryL = 0.0f, dryR = 0.0f;
-            if (params.oscAToF1)
+            auto routeOsc = [&] (bool toFilter, float inL, float inR)
             {
-                f1L += aL;
-                f1R += aR;
-            }
-            else
-            {
-                dryL += aL;
-                dryR += aR;
-            }
-            if (params.oscBToF1)
-            {
-                f1L += bL;
-                f1R += bR;
-            }
-            else
-            {
-                dryL += bL;
-                dryR += bR;
-            }
-            if (params.noiseToF1)
-            {
-                f1L += nL;
-                f1R += nR;
-            }
-            else
-            {
-                dryL += nL;
-                dryR += nR;
-            }
-            if (! params.subDirectOut)
-            {
-                if (params.subToF1)
+                if (toFilter)
                 {
-                    f1L += subSample;
-                    f1R += subSample;
+                    f1L += inL;
+                    f1R += inR;
                 }
                 else
                 {
-                    dryL += subSample;
-                    dryR += subSample;
+                    dryL += inL;
+                    dryR += inR;
                 }
-            }
+            };
+            routeOsc (params.oscAToF1, aL, aR);
+            routeOsc (params.oscBToF1, bL, bR);
+            routeOsc (params.oscCToF1, cL, cR);
+            routeOsc (params.noiseToF1, nL, nR);
+            if (! params.subDirectOut)
+                routeOsc (params.subToF1, subSample, subSample);
 
-            // Dual Filter evaluation (octave-exponential cutoff modulation!).
-            auto fp1 = params.filter1;
-            fp1.cutoffHz = std::clamp (
-                fp1.cutoffHz * std::pow (2.0f, mod[static_cast<std::size_t> (ModDest::filter1Cutoff)] * 7.0f), 20.0f,
-                20000.0f);
-            fp1.resonance =
-                std::clamp (fp1.resonance + mod[static_cast<std::size_t> (ModDest::filter1Res)], 0.0f, 0.98f);
-            fp1.drive = std::clamp (fp1.drive + mod[static_cast<std::size_t> (ModDest::filter1Drive)], 0.0f, 1.0f);
-            fp1.morph = std::clamp (fp1.morph + mod[static_cast<std::size_t> (ModDest::filter1Morph)], 0.0f, 1.0f);
+            // Dual Filter evaluation with Keytrack + Pan + Octave-exponential cutoff modulation!
+            const float ktOct = (pitchNote - 60.0f) / 12.0f;
+            auto modFilter = [&] (FilterParams fp, ModDest cutD, ModDest resD, ModDest drvD, ModDest mphD, ModDest panD)
+            {
+                const float octShift = mod[static_cast<std::size_t> (cutD)] * 7.0f + fp.keytrack * ktOct;
+                fp.cutoffHz = std::clamp (fp.cutoffHz * std::pow (2.0f, octShift), 20.0f, 20000.0f);
+                fp.resonance = std::clamp (fp.resonance + mod[static_cast<std::size_t> (resD)], 0.0f, 0.98f);
+                fp.drive = std::clamp (fp.drive + mod[static_cast<std::size_t> (drvD)], 0.0f, 1.0f);
+                fp.morph = std::clamp (fp.morph + mod[static_cast<std::size_t> (mphD)], 0.0f, 1.0f);
+                fp.pan = std::clamp (fp.pan + mod[static_cast<std::size_t> (panD)], -1.0f, 1.0f);
+                return fp;
+            };
 
-            auto fp2 = params.filter2;
-            fp2.cutoffHz = std::clamp (
-                fp2.cutoffHz * std::pow (2.0f, mod[static_cast<std::size_t> (ModDest::filter2Cutoff)] * 7.0f), 20.0f,
-                20000.0f);
-            fp2.resonance =
-                std::clamp (fp2.resonance + mod[static_cast<std::size_t> (ModDest::filter2Res)], 0.0f, 0.98f);
-            fp2.drive = std::clamp (fp2.drive + mod[static_cast<std::size_t> (ModDest::filter2Drive)], 0.0f, 1.0f);
-            fp2.morph = std::clamp (fp2.morph + mod[static_cast<std::size_t> (ModDest::filter2Morph)], 0.0f, 1.0f);
+            const auto fp1 = modFilter (params.filter1, ModDest::filter1Cutoff, ModDest::filter1Res,
+                                        ModDest::filter1Drive, ModDest::filter1Morph, ModDest::filter1Pan);
+            const auto fp2 = modFilter (params.filter2, ModDest::filter2Cutoff, ModDest::filter2Res,
+                                        ModDest::filter2Drive, ModDest::filter2Morph, ModDest::filter2Pan);
 
             float voiceL = 0.0f, voiceR = 0.0f;
             if (params.filterParallel)
@@ -505,22 +558,30 @@ void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::Mid
                 directSubSum += subSample * amp;
         }
 
-        // Apply modulated global Bass FX Rack to the main voice bus (keeping directSubSum pure & phase-locked!).
+        // Reorderable 9-slot Serum/Vital FX Rack!
         auto fxP = params.fx;
+        fxP.order = fxOrder;
         fxP.distDrive =
             std::clamp (fxP.distDrive + lastOffsets[static_cast<std::size_t> (ModDest::distDrive)], 0.0f, 1.0f);
         fxP.ottDepth =
             std::clamp (fxP.ottDepth + lastOffsets[static_cast<std::size_t> (ModDest::ottDepth)], 0.0f, 1.0f);
         fxP.chorusMix =
             std::clamp (fxP.chorusMix + lastOffsets[static_cast<std::size_t> (ModDest::chorusMix)], 0.0f, 1.0f);
+        fxP.flangerMix =
+            std::clamp (fxP.flangerMix + lastOffsets[static_cast<std::size_t> (ModDest::flangerMix)], 0.0f, 1.0f);
         fxP.phaserMix =
             std::clamp (fxP.phaserMix + lastOffsets[static_cast<std::size_t> (ModDest::phaserMix)], 0.0f, 1.0f);
-        fxP.spaceMix =
-            std::clamp (fxP.spaceMix + lastOffsets[static_cast<std::size_t> (ModDest::spaceMix)], 0.0f, 1.0f);
+        fxP.delayMix =
+            std::clamp (fxP.delayMix + lastOffsets[static_cast<std::size_t> (ModDest::delayMix)], 0.0f, 1.0f);
+        fxP.reverbMix =
+            std::clamp (fxP.reverbMix + lastOffsets[static_cast<std::size_t> (ModDest::reverbMix)], 0.0f, 1.0f);
+        fxP.fxFilter.cutoffHz =
+            std::clamp (fxP.fxFilter.cutoffHz *
+                            std::pow (2.0f, lastOffsets[static_cast<std::size_t> (ModDest::fxFilterCutoff)] * 7.0f),
+                        20.0f, 20000.0f);
 
-        fxRack.processSample (fxP, mixL, mixR);
+        fxRack.processSample (fxP, bpm, mixL, mixR);
 
-        // Sum direct clean mono sub AFTER FX, then apply master gain + safety tanh ceiling.
         const auto mMod = 1.0f + lastOffsets[static_cast<std::size_t> (ModDest::masterGain)] * 0.5f;
         const auto finalL = std::tanh ((mixL + directSubSum) * masterGain * std::max (0.0f, mMod));
         const auto finalR = std::tanh ((mixR + directSubSum) * masterGain * std::max (0.0f, mMod));
@@ -529,17 +590,19 @@ void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::Mid
         if (outR != nullptr)
             outR[s] = finalR;
 
-        blockPeakL = std::max (blockPeakL, std::abs (finalL));
-        blockPeakR = std::max (blockPeakR, std::abs (finalR));
-        sumLL += static_cast<double> (finalL) * static_cast<double> (finalL);
-        sumRR += static_cast<double> (finalR) * static_cast<double> (finalR);
-        sumLR += static_cast<double> (finalL) * static_cast<double> (finalR);
+        if ((s % osFactor) == 0)
+        {
+            blockPeakL = std::max (blockPeakL, std::abs (finalL));
+            blockPeakR = std::max (blockPeakR, std::abs (finalR));
+            sumLL += static_cast<double> (finalL) * static_cast<double> (finalL);
+            sumRR += static_cast<double> (finalR) * static_cast<double> (finalR);
+            sumLR += static_cast<double> (finalL) * static_cast<double> (finalR);
 
-        scopeRing[static_cast<std::size_t> (wScope)].store (0.5f * (finalL + finalR), std::memory_order_relaxed);
-        wScope = (wScope + 1) & (kScopeSize - 1);
+            scopeRing[static_cast<std::size_t> (wScope)].store (0.5f * (finalL + finalR), std::memory_order_relaxed);
+            wScope = (wScope + 1) & (kScopeSize - 1);
+        }
     }
 
-    // Drain any MIDI events beyond numSamples.
     while (midiIt != midiEnd)
     {
         handleMidiEvent ((*midiIt).getMessage(), params);
@@ -559,6 +622,8 @@ void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::Mid
         idleSrc[static_cast<std::size_t> (ModSource::macro3)] = params.macros[2];
         idleSrc[static_cast<std::size_t> (ModSource::macro4)] = params.macros[3];
         idleSrc[static_cast<std::size_t> (ModSource::modWheel)] = modWheel;
+        idleSrc[static_cast<std::size_t> (ModSource::aftertouch)] = aftertouch;
+        idleSrc[static_cast<std::size_t> (ModSource::pitchBend)] = 0.5f + 0.5f * pitchBendNorm;
         modMatrix.evaluate (idleSrc, lastOffsets);
         lastSources = idleSrc;
     }
@@ -567,7 +632,6 @@ void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::Mid
     scopeWrite.store (wScope, std::memory_order_release);
     activeVoices.store (count, std::memory_order_relaxed);
 
-    // Smooth decay on peak meters.
     const auto prevL = meterPeakL.load (std::memory_order_relaxed) * 0.88f;
     const auto prevR = meterPeakR.load (std::memory_order_relaxed) * 0.88f;
     meterPeakL.store (std::max (blockPeakL, prevL), std::memory_order_relaxed);
@@ -575,5 +639,50 @@ void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::Mid
     const auto denom = std::sqrt (sumLL * sumRR);
     if (denom > 1.0e-8)
         meterCorr.store (static_cast<float> (std::clamp (sumLR / denom, -1.0, 1.0)), std::memory_order_relaxed);
+}
+
+void SynthEngine::renderBlock (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi,
+                               const SynthParams& params, double bpm)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const auto numSamples = buffer.getNumSamples();
+    const auto numChannels = buffer.getNumChannels();
+    buffer.clear();
+    if (numSamples <= 0 || numChannels <= 0)
+        return;
+
+    const int desiredOs = juce::jlimit (0, 2, params.oversampling);
+    if (desiredOs != currentOsOrder)
+    {
+        currentOsOrder = desiredOs;
+        const int factor = 1 << currentOsOrder;
+        prepareAtRate (hostSampleRate * static_cast<double> (factor));
+        if (oversampler2x != nullptr)
+            oversampler2x->reset();
+        if (oversampler4x != nullptr)
+            oversampler4x->reset();
+    }
+
+    if (currentOsOrder == 0 || numChannels < 2 || oversampler2x == nullptr || oversampler4x == nullptr)
+    {
+        renderCore (buffer.getWritePointer (0), numChannels > 1 ? buffer.getWritePointer (1) : nullptr, numSamples,
+                    midi, params, bpm, 1);
+        return;
+    }
+
+    auto& os = currentOsOrder == 1 ? *oversampler2x : *oversampler4x;
+    const int factor = 1 << currentOsOrder;
+
+    // Scale MIDI event timestamps into oversampled sample domain (reusing pre-allocated MidiBuffer!).
+    scaledMidi.clear();
+    for (const auto meta : midi)
+        scaledMidi.addEvent (meta.getMessage(), meta.samplePosition * factor);
+
+    juce::dsp::AudioBlock<float> baseBlock (buffer);
+    auto osBlock = os.processSamplesUp (baseBlock);
+    const int osSamples = static_cast<int> (osBlock.getNumSamples());
+    renderCore (osBlock.getChannelPointer (0), osBlock.getChannelPointer (1), osSamples, scaledMidi, params, bpm,
+                factor);
+    os.processSamplesDown (baseBlock);
 }
 } // namespace subforge::dsp

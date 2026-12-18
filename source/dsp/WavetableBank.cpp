@@ -167,7 +167,7 @@ WavetablePtr WavetableBank::buildFromFrames (const juce::String& name, const juc
 
 WavetableBank::WavetableBank()
 {
-    tables.reserve (28);
+    tables.reserve (64); // never reallocates: audio thread reads tables concurrently with user imports/edits
 
     // 1. Basic Shapes: Sine -> Triangle -> Saw -> Square -> Narrow Pulse
     tables.push_back (makeSynthetic ("Basic Shapes", "Basic",
@@ -479,8 +479,15 @@ WavetableBank::WavetableBank()
                                     }));
 }
 
+int WavetableBank::getNumTables() const noexcept
+{
+    const juce::SpinLock::ScopedLockType sl (tablesLock);
+    return static_cast<int> (tables.size());
+}
+
 WavetablePtr WavetableBank::getTable (int index) const noexcept
 {
+    const juce::SpinLock::ScopedLockType sl (tablesLock);
     if (tables.empty())
         return {};
     return tables[static_cast<std::size_t> (juce::jlimit (0, static_cast<int> (tables.size()) - 1, index))];
@@ -488,6 +495,7 @@ WavetablePtr WavetableBank::getTable (int index) const noexcept
 
 juce::StringArray WavetableBank::getTableNames() const
 {
+    const juce::SpinLock::ScopedLockType sl (tablesLock);
     juce::StringArray names;
     for (const auto& t : tables)
         names.add (t->name);
@@ -542,8 +550,29 @@ juce::Result WavetableBank::importWavFile (const juce::File& file, int& outIndex
     }
 
     auto wt = buildFromFrames (file.getFileNameWithoutExtension(), "User", frames);
-    tables.push_back (std::move (wt));
-    outIndex = static_cast<int> (tables.size()) - 1;
+    outIndex = addOrReplaceCustomTable (std::move (wt));
     return juce::Result::ok();
+}
+
+int WavetableBank::addOrReplaceCustomTable (WavetablePtr table)
+{
+    if (table == nullptr)
+        return 0;
+    const juce::SpinLock::ScopedLockType sl (tablesLock);
+    for (std::size_t i = 24; i < tables.size(); ++i)
+    {
+        if (tables[i] != nullptr && tables[i]->name == table->name)
+        {
+            tables[i] = std::move (table);
+            return static_cast<int> (i);
+        }
+    }
+    if (tables.size() >= 64)
+    {
+        tables.back() = std::move (table);
+        return static_cast<int> (tables.size()) - 1;
+    }
+    tables.push_back (std::move (table));
+    return static_cast<int> (tables.size()) - 1;
 }
 } // namespace subforge::dsp

@@ -51,7 +51,51 @@ BassLabView::BassLabView (SubForgeProcessor& proc, std::function<void()> onPatch
     addAndMakeVisible (randomizeBtn);
     addAndMakeVisible (initBtn);
 
-    const juce::StringArray cats { "ALL", "Neuro & DnB", "Dubstep", "Techno & Acid", "House & Garage", "Clean Subs" };
+    savePresetBtn.setTooltip ("Save current patch to .sfpreset file");
+    savePresetBtn.onClick = [this]
+    {
+        fileChooser = std::make_unique<juce::FileChooser> (
+            "Save SubForge Preset", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.sfpreset");
+        fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles |
+                                      juce::FileBrowserComponent::warnAboutOverwriting,
+                                  [this] (const juce::FileChooser& fc)
+                                  {
+                                      auto f = fc.getResult();
+                                      if (f == juce::File {})
+                                          return;
+                                      if (! f.hasFileExtension ("sfpreset"))
+                                          f = f.withFileExtension ("sfpreset");
+                                      if (processor.saveUserPreset (f) && onPatchChanged)
+                                          onPatchChanged();
+                                  });
+    };
+    loadPresetBtn.setTooltip ("Load a .sfpreset user preset file");
+    loadPresetBtn.onClick = [this]
+    {
+        fileChooser = std::make_unique<juce::FileChooser> (
+            "Load SubForge Preset", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.sfpreset");
+        fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                  [this] (const juce::FileChooser& fc)
+                                  {
+                                      const auto f = fc.getResult();
+                                      if (f.existsAsFile() && processor.loadUserPreset (f) && onPatchChanged)
+                                          onPatchChanged();
+                                  });
+    };
+    addAndMakeVisible (savePresetBtn);
+    addAndMakeVisible (loadPresetBtn);
+
+    searchBox.setMultiLine (false);
+    searchBox.setTextToShowWhenEmpty ("Search presets...", theme::textSecondary);
+    searchBox.setFont (theme::font (11.5f));
+    searchBox.setColour (juce::TextEditor::backgroundColourId, theme::bg0);
+    searchBox.setColour (juce::TextEditor::textColourId, theme::textPrimary);
+    searchBox.setColour (juce::TextEditor::outlineColourId, theme::line);
+    searchBox.onTextChange = [this] { rebuildPresetButtons(); };
+    addAndMakeVisible (searchBox);
+
+    const juce::StringArray cats { "ALL",        "Neuro & DnB",    "Dubstep",     "Techno & Acid", "House & Garage",
+                                   "Clean Subs", "Leads & Plucks", "Pads & Atmos" };
     for (const auto& c : cats)
     {
         auto btn = std::make_unique<juce::TextButton> (c.toUpperCase());
@@ -81,11 +125,15 @@ void BassLabView::rebuildPresetButtons()
     presetButtons.clear();
     presetButtonIndices.clear();
 
+    const auto query = searchBox.getText().trim().toLowerCase();
     const auto& presets = state::factoryPresets();
     for (int i = 0; i < static_cast<int> (presets.size()); ++i)
     {
         const auto& p = presets[static_cast<std::size_t> (i)];
         if (activeCategory != "ALL" && p.category != activeCategory)
+            continue;
+        if (query.isNotEmpty() && ! p.name.toLowerCase().contains (query) &&
+            ! p.category.toLowerCase().contains (query))
             continue;
 
         auto btn = std::make_unique<juce::TextButton> (p.name + "  [" + p.category + "]");
@@ -158,13 +206,28 @@ void BassLabView::resized()
 
     // Preset browser card layout
     auto bc = area.reduced (14, 10);
-    auto catRow = bc.removeFromTop (26);
-    catRow.removeFromLeft (185); // title
+    auto hdr = bc.removeFromTop (26);
+    hdr.removeFromLeft (175); // title
+    loadPresetBtn.setBounds (hdr.removeFromRight (54));
+    hdr.removeFromRight (4);
+    savePresetBtn.setBounds (hdr.removeFromRight (54));
+    hdr.removeFromRight (6);
+    searchBox.setBounds (hdr.removeFromRight (160));
+    hdr.removeFromRight (8);
+
     for (auto& cb : categoryButtons)
     {
-        const int w = std::min (122, std::max (66, cb->getButtonText().length() * 8 + 16));
-        cb->setBounds (catRow.removeFromLeft (w));
-        catRow.removeFromLeft (6);
+        const int w = std::min (108, std::max (46, cb->getButtonText().length() * 6 + 18));
+        if (hdr.getWidth() >= w)
+        {
+            cb->setVisible (true);
+            cb->setBounds (hdr.removeFromLeft (w));
+            hdr.removeFromLeft (4);
+        }
+        else
+        {
+            cb->setVisible (false);
+        }
     }
 
     bc.removeFromTop (8);
@@ -199,6 +262,7 @@ void BassLabView::paint (juce::Graphics& g)
     auto bh = browserCard.toNearestInt().reduced (14, 10).removeFromTop (26);
     g.setFont (theme::semiBoldFont (13.0f));
     g.setColour (theme::lime);
-    g.drawText ("FACTORY BASS BANK (28)", bh.removeFromLeft (185), juce::Justification::centredLeft);
+    g.drawText ("STUDIO PRESET BANK (" + juce::String (state::factoryPresets().size()) + ")", bh.removeFromLeft (175),
+                juce::Justification::centredLeft);
 }
 } // namespace subforge

@@ -4,6 +4,7 @@
 #include "dsp/Modulators.h"
 #include "dsp/Oscillator.h"
 #include "dsp/WavetableBank.h"
+#include "dsp/WavetableEditor.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -25,7 +26,6 @@ TEST_CASE ("WavetableBank builds 24 band-limited tables with clean DC and peak",
         REQUIRE (wt->name.isNotEmpty());
         REQUIRE (wt->numFrames == kDefaultFrames);
 
-        // Verify base mip and top mip are finite and normalised
         double sum = 0.0;
         float peak = 0.0f;
         for (int i = 0; i < kTableSize; ++i)
@@ -42,7 +42,7 @@ TEST_CASE ("WavetableBank builds 24 band-limited tables with clean DC and peak",
     }
 }
 
-TEST_CASE ("WavetableOscillator all 14 warp modes and 16 unison voices produce finite stereo output", "[dsp][osc]")
+TEST_CASE ("WavetableOscillator all 14 warp modes and 10 spectral morph modes produce finite output", "[dsp][osc]")
 {
     WavetableBank bank;
     WavetableOscillator osc;
@@ -60,6 +60,8 @@ TEST_CASE ("WavetableOscillator all 14 warp modes and 16 unison voices produce f
         p.unisonVoices = 8;
         p.unisonDetune = 0.35f;
         p.unisonWidth = 0.9f;
+        p.unisonPower = 0.35f;
+        p.stereoPhase = 0.25f;
         p.level = 0.9f;
 
         std::uint32_t rng = 12345u + static_cast<std::uint32_t> (m);
@@ -78,12 +80,57 @@ TEST_CASE ("WavetableOscillator all 14 warp modes and 16 unison voices produce f
         }
         REQUIRE (energy > 0.01f);
     }
+
+    for (int sm = 0; sm < static_cast<int> (SpectralMorph::count); ++sm)
+    {
+        OscParams p;
+        p.enabled = true;
+        p.wtPos = 0.5f;
+        p.spectralMode = static_cast<SpectralMorph> (sm);
+        p.spectralAmount = 0.6f;
+        p.unisonVoices = 4;
+        p.level = 0.85f;
+
+        std::uint32_t rng = 54321u + static_cast<std::uint32_t> (sm);
+        osc.reset (0.0f, 0.0f, rng);
+        float energy = 0.0f;
+        for (int i = 0; i < 256; ++i)
+        {
+            float l = 0.0f, r = 0.0f, center = 0.0f;
+            osc.processSample (*wt, p, 82.4f, 0.0f, 0.0f, l, r, center);
+            REQUIRE (std::isfinite (l));
+            REQUIRE (std::isfinite (r));
+            energy += l * l + r * r;
+        }
+        REQUIRE (energy > 0.005f);
+    }
 }
 
-TEST_CASE ("BassFilter all 13 filter modes are stable and report finite responseDb", "[dsp][filter]")
+TEST_CASE ("WavetableEditorEngine formula parser, harmonic FFT, and morphing build valid wavetables", "[dsp][wtedit]")
+{
+    WavetableEditorEngine ed;
+    REQUIRE (ed.applyFormula ("tanh((1 + 3*z) * sin(pi*x + 2*z*sin(3*pi*x)))", true).isEmpty());
+    REQUIRE (ed.applyFormula ("invalid_fn(x)", false).isNotEmpty());
+
+    std::array<float, kNumHarmonics> mags {}, phases {};
+    ed.extractHarmonics (32, mags, phases);
+    REQUIRE (mags[0] > 0.05f);
+    mags[2] = 0.65f;
+    ed.applyHarmonics (32, mags, phases);
+    ed.morphFrames (0, 32, true);
+
+    const auto built = ed.buildWavetable ("Formula Test");
+    REQUIRE (built != nullptr);
+    REQUIRE (built->numFrames == kDefaultFrames);
+    for (int i = 0; i < 64; ++i)
+        REQUIRE (std::isfinite (built->sampleMorphed (0, 0.5f, static_cast<float> (i) / 64.0f)));
+}
+
+TEST_CASE ("BassFilter all 24 filter modes are stable and report finite responseDb", "[dsp][filter]")
 {
     BassFilter filter;
     filter.prepare (48000.0);
+    REQUIRE (static_cast<int> (FilterType::count) == 24);
 
     for (int t = 0; t < static_cast<int> (FilterType::count); ++t)
     {
@@ -96,6 +143,7 @@ TEST_CASE ("BassFilter all 13 filter modes are stable and report finite response
         p.drive = 0.35f;
         p.morph = 0.45f;
         p.mix = 1.0f;
+        p.pan = 0.15f;
 
         float outEnergy = 0.0f;
         for (int i = 0; i < 1024; ++i)
@@ -119,7 +167,7 @@ TEST_CASE ("BassFilter all 13 filter modes are stable and report finite response
     }
 }
 
-TEST_CASE ("Envelope and DrawableLfo evaluate within expected ranges", "[dsp][modulators]")
+TEST_CASE ("Envelope, DrawableLfo, and RandomGenerator evaluate cleanly", "[dsp][modulators]")
 {
     Envelope env;
     env.prepare (48000.0);
@@ -151,6 +199,8 @@ TEST_CASE ("Envelope and DrawableLfo evaluate within expected ranges", "[dsp][mo
     LfoParams lp;
     lp.mode = LfoMode::trigger;
     lp.sync = LfoSyncRate::quarter;
+    lp.delaySec = 0.01f;
+    lp.riseSec = 0.02f;
     lp.bipolar = false;
     const auto shape = LfoShape::makePreset (LfoShapePreset::wobble);
     lfo.trigger (0.0f);
@@ -163,39 +213,75 @@ TEST_CASE ("Envelope and DrawableLfo evaluate within expected ranges", "[dsp][mo
         maxV = std::max (maxV, v);
     }
     REQUIRE (maxV - minV > 0.4f);
+
+    // Vital-style RandomGenerator (all 4 styles)
+    RandomGenerator rnd;
+    rnd.prepare (48000.0);
+    for (int st = 0; st < static_cast<int> (RandomStyle::count); ++st)
+    {
+        rnd.reset (999u + static_cast<std::uint32_t> (st));
+        RandomParams rp;
+        rp.style = static_cast<RandomStyle> (st);
+        rp.sync = LfoSyncRate::freeHz;
+        rp.rateHz = 8.0f;
+        rp.bipolar = true;
+        float rMin = 10.0f, rMax = -10.0f;
+        for (int i = 0; i < 8000; ++i)
+        {
+            const float v = rnd.processSample (rp, 140.0);
+            REQUIRE (std::isfinite (v));
+            REQUIRE (v >= -1.05f);
+            REQUIRE (v <= 1.05f);
+            rMin = std::min (rMin, v);
+            rMax = std::max (rMax, v);
+        }
+        REQUIRE (rMax - rMin > 0.05f);
+    }
 }
 
-TEST_CASE ("ModMatrix lock-free routing and ValueTree serialization round-trip", "[dsp][modmatrix]")
+TEST_CASE ("ModMatrix 64-slot aux source, remap curve, and ValueTree round-trip", "[dsp][modmatrix]")
 {
     ModMatrix matrix;
-    const int idx = matrix.addOrUpdateConnection (ModSource::lfo1, ModDest::filter1Cutoff, 0.5f, false);
-    REQUIRE (idx >= 0);
+    ModSlot slot;
+    slot.source = ModSource::lfo1;
+    slot.auxSource = ModSource::modWheel;
+    slot.dest = ModDest::filter1Cutoff;
+    slot.amount = 0.5f;
+    slot.curve = 0.0f;
+    slot.bipolar = false;
+    slot.enabled = true;
+    matrix.setSlot (0, slot);
 
     ModSourceValues src {};
     src[static_cast<std::size_t> (ModSource::lfo1)] = 0.8f;
+    src[static_cast<std::size_t> (ModSource::modWheel)] = 0.5f;
     ModDestOffsets offsets {};
     matrix.evaluate (src, offsets);
-    REQUIRE (offsets[static_cast<std::size_t> (ModDest::filter1Cutoff)] == Catch::Approx (0.4f).margin (0.001f));
+    REQUIRE (offsets[static_cast<std::size_t> (ModDest::filter1Cutoff)] == Catch::Approx (0.2f).margin (0.001f));
 
     const auto vt = matrix.toValueTree();
     ModMatrix restored;
     restored.fromValueTree (vt);
     ModDestOffsets offsets2 {};
     restored.evaluate (src, offsets2);
-    REQUIRE (offsets2[static_cast<std::size_t> (ModDest::filter1Cutoff)] == Catch::Approx (0.4f).margin (0.001f));
+    REQUIRE (offsets2[static_cast<std::size_t> (ModDest::filter1Cutoff)] == Catch::Approx (0.2f).margin (0.001f));
 }
 
-TEST_CASE ("BassFxRack Mono Maker collapses sub frequencies below 120 Hz to mono", "[dsp][fx]")
+TEST_CASE ("BassFxRack 9-slot reorderable chain and Mono Maker work cleanly", "[dsp][fx]")
 {
     BassFxRack rack;
     rack.prepare (48000.0);
 
+    // 1. Verify Mono Maker collapses 50 Hz opposite-phase stereo to mono
     FxParams p;
     p.distOn = false;
     p.ottOn = false;
     p.chorusOn = false;
+    p.flangerOn = false;
     p.phaserOn = false;
-    p.spaceOn = false;
+    p.delayOn = false;
+    p.reverbOn = false;
+    p.fxFilter.enabled = false;
     p.eqOn = true;
     p.eqLowDb = 0.0f;
     p.eqMidDb = 0.0f;
@@ -203,14 +289,13 @@ TEST_CASE ("BassFxRack Mono Maker collapses sub frequencies below 120 Hz to mono
     p.monoBelowHz = 150.0f;
     p.limiterOn = false;
 
-    // Feed a 50 Hz opposite-phase stereo test tone: Mono Maker must cancel side energy cleanly!
     constexpr double twoPi = 6.283185307179586;
     float sideEnergy = 0.0f;
     for (int i = 0; i < 4096; ++i)
     {
         float l = 0.5f * static_cast<float> (std::sin (twoPi * 50.0 * static_cast<double> (i) / 48000.0));
         float r = -l;
-        rack.processSample (p, l, r);
+        rack.processSample (p, 140.0, l, r);
         REQUIRE (std::isfinite (l));
         REQUIRE (std::isfinite (r));
         if (i >= 2048)
@@ -221,4 +306,29 @@ TEST_CASE ("BassFxRack Mono Maker collapses sub frequencies below 120 Hz to mono
     }
     const float rmsSide = std::sqrt (sideEnergy / 2048.0f);
     REQUIRE (rmsSide < 0.08f);
+
+    // 2. Verify all 9 slots enabled in a custom reversed order produce finite audio
+    rack.reset();
+    p.distOn = true;
+    p.ottOn = true;
+    p.chorusOn = true;
+    p.flangerOn = true;
+    p.phaserOn = true;
+    p.delayOn = true;
+    p.reverbOn = true;
+    p.fxFilter.enabled = true;
+    p.limiterOn = true;
+    std::reverse (p.order.begin(), p.order.end());
+
+    float fxEnergy = 0.0f;
+    for (int i = 0; i < 2048; ++i)
+    {
+        float l = 0.4f * std::sin (static_cast<float> (i) * 0.05f);
+        float r = 0.4f * std::cos (static_cast<float> (i) * 0.05f);
+        rack.processSample (p, 140.0, l, r);
+        REQUIRE (std::isfinite (l));
+        REQUIRE (std::isfinite (r));
+        fxEnergy += l * l + r * r;
+    }
+    REQUIRE (fxEnergy > 0.01f);
 }

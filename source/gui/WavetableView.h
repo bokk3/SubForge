@@ -33,6 +33,8 @@ private:
     std::atomic<float>* posParam = nullptr;
     std::atomic<float>* warpModeParam = nullptr;
     std::atomic<float>* warpParam = nullptr;
+    std::atomic<float>* specModeParam = nullptr;
+    std::atomic<float>* specParam = nullptr;
 
     float liveModPos = 0.0f;
     float dragStartPos = 0.0f;

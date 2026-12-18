@@ -30,7 +30,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.5; }
+    double getTailLengthSeconds() const override { return 1.5; }
 
     int getNumPrograms() override;
     int getCurrentProgram() override;
@@ -40,6 +40,10 @@ public:
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
+
+    // User Preset (.sfpreset) Save & Load
+    bool saveUserPreset (const juce::File& file);
+    bool loadUserPreset (const juce::File& file);
 
     juce::AudioProcessorValueTreeState& getParametersState() noexcept { return apvts; }
     dsp::SynthEngine& getEngine() noexcept { return engine; }
@@ -55,6 +59,9 @@ public:
     float getCpuLoad() const noexcept { return cpuLoad.load (std::memory_order_relaxed); }
 
 private:
+    juce::ValueTree buildStateTree();
+    void applyStateTree (const juce::ValueTree& root);
+
     juce::AudioProcessorValueTreeState apvts;
     state::ParameterCache paramCache;
     dsp::SynthEngine engine;

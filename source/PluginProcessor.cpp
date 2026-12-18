@@ -3,25 +3,22 @@
 #include "BuildInfo.h"
 #include "PluginEditor.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace subforge
 {
 SubForgeProcessor::SubForgeProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
-    , apvts (*this, nullptr, "SubForgeParams", state::createParameterLayout())
+    , apvts (*this, nullptr, "SubForgeState", state::createParameterLayout())
 {
     paramCache.bind (apvts);
-    loadFactoryPreset (0); // Start on our flagship "Neuro Reese" bass patch!
-}
-
-const juce::String SubForgeProcessor::getName() const
-{
-    return build::productName;
+    loadFactoryPreset (0);
 }
 
 void SubForgeProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
-    keyboardState.reset();
 }
 
 void SubForgeProcessor::releaseResources()
@@ -65,6 +62,11 @@ juce::AudioProcessorEditor* SubForgeProcessor::createEditor()
     return new SubForgeEditor (*this);
 }
 
+const juce::String SubForgeProcessor::getName() const
+{
+    return build::productName;
+}
+
 int SubForgeProcessor::getNumPrograms()
 {
     return static_cast<int> (state::factoryPresets().size());
@@ -94,15 +96,15 @@ void SubForgeProcessor::loadFactoryPreset (int index)
     if (list.empty())
         return;
     currentPreset = juce::jlimit (0, static_cast<int> (list.size()) - 1, index);
-    const auto& p = list[static_cast<std::size_t> (currentPreset)];
-    state::applyPreset (p, apvts, engine);
-    presetName = p.name;
+    const auto& preset = list[static_cast<std::size_t> (currentPreset)];
+    state::applyPreset (preset, apvts, engine);
+    presetName = preset.name;
 }
 
 void SubForgeProcessor::initPatch()
 {
     state::resetToInit (apvts, engine);
-    presetName = "Init Bass";
+    presetName = "Init Patch";
 }
 
 void SubForgeProcessor::randomizePatch()
@@ -116,34 +118,98 @@ juce::String SubForgeProcessor::getCurrentPresetName() const
     return presetName;
 }
 
-void SubForgeProcessor::getStateInformation (juce::MemoryBlock& destData)
+juce::ValueTree SubForgeProcessor::buildStateTree()
 {
-    juce::ValueTree root ("SubForgeState");
-    root.setProperty ("schemaVersion", 1, nullptr);
-    root.setProperty ("pluginVersion", juce::String (build::versionFull), nullptr);
+    juce::ValueTree root ("SubForgePatch");
+    root.setProperty ("version", 2, nullptr);
     root.setProperty ("presetName", presetName, nullptr);
     root.setProperty ("presetIndex", currentPreset, nullptr);
+
     root.appendChild (apvts.copyState(), nullptr);
     root.appendChild (engine.getModMatrix().toValueTree(), nullptr);
 
-    juce::ValueTree shapes ("LfoShapes");
+    juce::ValueTree lfoTree ("LfoShapes");
     for (int l = 0; l < dsp::kNumLfos; ++l)
     {
-        const auto s = engine.getLfoShape (l);
-        juce::ValueTree lt ("Lfo");
-        lt.setProperty ("index", l, nullptr);
-        for (int n = 0; n < s.numNodes; ++n)
+        const auto shape = engine.getLfoShape (l);
+        juce::ValueTree st ("Lfo");
+        st.setProperty ("index", l, nullptr);
+        for (int n = 0; n < shape.numNodes; ++n)
         {
             juce::ValueTree nt ("Node");
-            nt.setProperty ("x", s.nodes[static_cast<std::size_t> (n)].x, nullptr);
-            nt.setProperty ("y", s.nodes[static_cast<std::size_t> (n)].y, nullptr);
-            nt.setProperty ("c", s.nodes[static_cast<std::size_t> (n)].curve, nullptr);
-            lt.appendChild (nt, nullptr);
+            nt.setProperty ("x", static_cast<double> (shape.nodes[static_cast<std::size_t> (n)].x), nullptr);
+            nt.setProperty ("y", static_cast<double> (shape.nodes[static_cast<std::size_t> (n)].y), nullptr);
+            nt.setProperty ("c", static_cast<double> (shape.nodes[static_cast<std::size_t> (n)].curve), nullptr);
+            st.appendChild (nt, nullptr);
         }
-        shapes.appendChild (lt, nullptr);
+        lfoTree.appendChild (st, nullptr);
     }
-    root.appendChild (shapes, nullptr);
+    root.appendChild (lfoTree, nullptr);
 
+    juce::ValueTree fxOrderTree ("FxOrder");
+    const auto order = engine.getFxOrder();
+    for (int i = 0; i < dsp::kNumFxSlots; ++i)
+        fxOrderTree.setProperty ("s" + juce::String (i), static_cast<int> (order[static_cast<std::size_t> (i)]),
+                                 nullptr);
+    root.appendChild (fxOrderTree, nullptr);
+
+    return root;
+}
+
+void SubForgeProcessor::applyStateTree (const juce::ValueTree& root)
+{
+    if (! root.isValid() || ! root.hasType ("SubForgePatch"))
+        return;
+
+    presetName = root.getProperty ("presetName", "Custom").toString();
+    currentPreset = static_cast<int> (root.getProperty ("presetIndex", 0));
+
+    if (const auto paramsTree = root.getChildWithName (apvts.state.getType()); paramsTree.isValid())
+        apvts.replaceState (paramsTree);
+
+    if (const auto modTree = root.getChildWithName ("ModMatrix"); modTree.isValid())
+        engine.getModMatrix().fromValueTree (modTree);
+
+    if (const auto lfoTree = root.getChildWithName ("LfoShapes"); lfoTree.isValid())
+    {
+        for (int c = 0; c < lfoTree.getNumChildren(); ++c)
+        {
+            const auto st = lfoTree.getChild (c);
+            const auto lIdx = static_cast<int> (st.getProperty ("index", -1));
+            if (! juce::isPositiveAndBelow (lIdx, dsp::kNumLfos))
+                continue;
+            dsp::LfoShape shape;
+            shape.numNodes = std::min (dsp::kMaxLfoNodes, st.getNumChildren());
+            for (int n = 0; n < shape.numNodes; ++n)
+            {
+                const auto nt = st.getChild (n);
+                shape.nodes[static_cast<std::size_t> (n)] = {
+                    static_cast<float> (static_cast<double> (nt.getProperty ("x", 0.0))),
+                    static_cast<float> (static_cast<double> (nt.getProperty ("y", 0.0))),
+                    static_cast<float> (static_cast<double> (nt.getProperty ("c", 0.0)))
+                };
+            }
+            if (shape.numNodes >= 2)
+                engine.setLfoShape (lIdx, shape);
+        }
+    }
+
+    if (const auto fxOrderTree = root.getChildWithName ("FxOrder"); fxOrderTree.isValid())
+    {
+        std::array<dsp::FxSlotId, dsp::kNumFxSlots> order = engine.getFxOrder();
+        for (int i = 0; i < dsp::kNumFxSlots; ++i)
+        {
+            const int v = static_cast<int> (fxOrderTree.getProperty ("s" + juce::String (i), i));
+            if (juce::isPositiveAndBelow (v, dsp::kNumFxSlots))
+                order[static_cast<std::size_t> (i)] = static_cast<dsp::FxSlotId> (v);
+        }
+        engine.setFxOrder (order);
+    }
+}
+
+void SubForgeProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    const auto root = buildStateTree();
     if (const auto xml = root.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -153,39 +219,27 @@ void SubForgeProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml == nullptr)
         return;
-    const auto root = juce::ValueTree::fromXml (*xml);
-    if (! root.isValid() || ! root.hasType ("SubForgeState"))
-        return;
+    applyStateTree (juce::ValueTree::fromXml (*xml));
+}
 
-    presetName = root.getProperty ("presetName", "Custom").toString();
-    currentPreset = static_cast<int> (root.getProperty ("presetIndex", 0));
+bool SubForgeProcessor::saveUserPreset (const juce::File& file)
+{
+    auto root = buildStateTree();
+    root.setProperty ("presetName", file.getFileNameWithoutExtension(), nullptr);
+    if (const auto xml = root.createXml())
+        return xml->writeTo (file);
+    return false;
+}
 
-    if (const auto paramsTree = root.getChildWithName ("SubForgeParams"); paramsTree.isValid())
-        apvts.replaceState (paramsTree);
-
-    if (const auto modTree = root.getChildWithName ("ModMatrix"); modTree.isValid())
-        engine.getModMatrix().fromValueTree (modTree);
-
-    if (const auto shapes = root.getChildWithName ("LfoShapes"); shapes.isValid())
-    {
-        for (int i = 0; i < shapes.getNumChildren(); ++i)
-        {
-            const auto lt = shapes.getChild (i);
-            const auto lIdx = static_cast<int> (lt.getProperty ("index", i));
-            if (! juce::isPositiveAndBelow (lIdx, dsp::kNumLfos))
-                continue;
-            dsp::LfoShape s;
-            s.numNodes = std::min (dsp::kMaxLfoNodes, lt.getNumChildren());
-            for (int n = 0; n < s.numNodes; ++n)
-            {
-                const auto nt = lt.getChild (n);
-                s.nodes[static_cast<std::size_t> (n)] = { static_cast<float> (nt.getProperty ("x", 0.0f)),
-                                                          static_cast<float> (nt.getProperty ("y", 0.0f)),
-                                                          static_cast<float> (nt.getProperty ("c", 0.0f)) };
-            }
-            if (s.numNodes >= 2)
-                engine.setLfoShape (lIdx, s);
-        }
-    }
+bool SubForgeProcessor::loadUserPreset (const juce::File& file)
+{
+    if (! file.existsAsFile())
+        return false;
+    const auto xml = juce::XmlDocument::parse (file);
+    if (xml == nullptr)
+        return false;
+    applyStateTree (juce::ValueTree::fromXml (*xml));
+    presetName = file.getFileNameWithoutExtension();
+    return true;
 }
 } // namespace subforge

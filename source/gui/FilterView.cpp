@@ -59,6 +59,7 @@ FilterView::FilterView (juce::AudioProcessorValueTreeState& apvts, dsp::ModMatri
     addAndMakeVisible (parallelBtn);
     addAndMakeVisible (routeABtn);
     addAndMakeVisible (routeBBtn);
+    addAndMakeVisible (routeCBtn);
     addAndMakeVisible (routeSubBtn);
     addAndMakeVisible (routeNoiseBtn);
 
@@ -70,6 +71,7 @@ FilterView::FilterView (juce::AudioProcessorValueTreeState& apvts, dsp::ModMatri
         std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "flt_parallel", parallelBtn);
     routeAAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "flt_oscA", routeABtn);
     routeBAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "flt_oscB", routeBBtn);
+    routeCAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "flt_oscC", routeCBtn);
     routeSubAtt =
         std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "flt_sub", routeSubBtn);
     routeNoiseAtt =
@@ -80,15 +82,19 @@ FilterView::FilterView (juce::AudioProcessorValueTreeState& apvts, dsp::ModMatri
     drive1 = std::make_unique<ModKnob> (apvts, modMatrix, "flt1_drive", "DRIVE", theme::coral, false, formatPct);
     morph1 = std::make_unique<ModKnob> (apvts, modMatrix, "flt1_morph", "MORPH", theme::lime, false, formatPct);
     mix1 = std::make_unique<ModKnob> (apvts, modMatrix, "flt1_mix", "MIX", theme::cyan, false, formatPct);
+    key1 = std::make_unique<ModKnob> (apvts, modMatrix, "flt1_keytrack", "KEY", theme::lime, true, formatPct);
+    pan1 = std::make_unique<ModKnob> (apvts, modMatrix, "flt1_pan", "PAN", theme::cyan, true, formatPct);
 
     cutoff2 = std::make_unique<ModKnob> (apvts, modMatrix, "flt2_cutoff", "CUTOFF", theme::violet, false, formatHz);
     res2 = std::make_unique<ModKnob> (apvts, modMatrix, "flt2_res", "RES", theme::violet, false, formatPct);
     drive2 = std::make_unique<ModKnob> (apvts, modMatrix, "flt2_drive", "DRIVE", theme::coral, false, formatPct);
     morph2 = std::make_unique<ModKnob> (apvts, modMatrix, "flt2_morph", "MORPH", theme::lime, false, formatPct);
     mix2 = std::make_unique<ModKnob> (apvts, modMatrix, "flt2_mix", "MIX", theme::violet, false, formatPct);
+    key2 = std::make_unique<ModKnob> (apvts, modMatrix, "flt2_keytrack", "KEY", theme::lime, true, formatPct);
+    pan2 = std::make_unique<ModKnob> (apvts, modMatrix, "flt2_pan", "PAN", theme::violet, true, formatPct);
 
-    for (auto* k : { cutoff1.get(), res1.get(), drive1.get(), morph1.get(), mix1.get(), cutoff2.get(), res2.get(),
-                     drive2.get(), morph2.get(), mix2.get() })
+    for (auto* k : { cutoff1.get(), res1.get(), drive1.get(), morph1.get(), mix1.get(), key1.get(), pan1.get(),
+                     cutoff2.get(), res2.get(), drive2.get(), morph2.get(), mix2.get(), key2.get(), pan2.get() })
         addChildComponent (*k);
 
     setActiveFilter (0);
@@ -108,6 +114,8 @@ void FilterView::setActiveFilter (int index)
     drive1->setVisible (f1);
     morph1->setVisible (f1);
     mix1->setVisible (f1);
+    key1->setVisible (f1);
+    pan1->setVisible (f1);
 
     onBtn2.setVisible (! f1);
     typeBox2.setVisible (! f1);
@@ -116,6 +124,8 @@ void FilterView::setActiveFilter (int index)
     drive2->setVisible (! f1);
     morph2->setVisible (! f1);
     mix2->setVisible (! f1);
+    key2->setVisible (! f1);
+    pan2->setVisible (! f1);
 
     repaint();
 }
@@ -172,11 +182,15 @@ void FilterView::refreshTelemetry() noexcept
     drive1->refreshTelemetry();
     morph1->refreshTelemetry();
     mix1->refreshTelemetry();
+    key1->refreshTelemetry();
+    pan1->refreshTelemetry();
     cutoff2->refreshTelemetry();
     res2->refreshTelemetry();
     drive2->refreshTelemetry();
     morph2->refreshTelemetry();
     mix2->refreshTelemetry();
+    key2->refreshTelemetry();
+    pan2->refreshTelemetry();
     repaint (graphBounds.toNearestInt().expanded (2));
 }
 
@@ -203,23 +217,22 @@ void FilterView::resized()
     routeRow.removeFromRight (6);
     routeNoiseBtn.setBounds (routeRow.removeFromRight (34));
     routeSubBtn.setBounds (routeRow.removeFromRight (46));
+    routeCBtn.setBounds (routeRow.removeFromRight (34));
     routeBBtn.setBounds (routeRow.removeFromRight (34));
     routeABtn.setBounds (routeRow.removeFromRight (34));
 
     b.removeFromTop (5);
     auto knobRow = b.removeFromBottom (68);
-    const int kw = knobRow.getWidth() / 5;
-    auto placeRow = [&] (ModKnob* a, ModKnob* bb, ModKnob* c, ModKnob* d, ModKnob* e)
+    const int kw = knobRow.getWidth() / 7;
+    auto placeRow = [&] (std::initializer_list<ModKnob*> knobs)
     {
         auto r = knobRow;
-        a->setBounds (r.removeFromLeft (kw));
-        bb->setBounds (r.removeFromLeft (kw));
-        c->setBounds (r.removeFromLeft (kw));
-        d->setBounds (r.removeFromLeft (kw));
-        e->setBounds (r);
+        int i = 0;
+        for (auto* k : knobs)
+            k->setBounds (++i == 7 ? r : r.removeFromLeft (kw));
     };
-    placeRow (cutoff1.get(), res1.get(), drive1.get(), morph1.get(), mix1.get());
-    placeRow (cutoff2.get(), res2.get(), drive2.get(), morph2.get(), mix2.get());
+    placeRow ({ cutoff1.get(), res1.get(), drive1.get(), morph1.get(), mix1.get(), key1.get(), pan1.get() });
+    placeRow ({ cutoff2.get(), res2.get(), drive2.get(), morph2.get(), mix2.get(), key2.get(), pan2.get() });
 
     b.removeFromBottom (5);
     graphBounds = b.toFloat();

@@ -8,8 +8,10 @@
 #include "gui/ModKnob.h"
 #include "gui/ModMatrixView.h"
 #include "gui/ModulatorViews.h"
+#include "gui/ParamPanel.h"
 #include "gui/ScopeSpectrum.h"
 #include "gui/Theme.h"
+#include "gui/WavetableEditorView.h"
 #include "gui/WavetableView.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -30,6 +32,7 @@ public:
         synth = 0,
         fxRack,
         matrix,
+        wtEdit,
         bassLab
     };
 
@@ -66,6 +69,8 @@ private:
     juce::TextButton tabSynthBtn { "SYNTH" };
     juce::TextButton tabFxBtn { "FX RACK" };
     juce::TextButton tabMatrixBtn { "MATRIX" };
+    juce::TextButton tabWtBtn { "WT EDIT" };
+    juce::TextButton settingsBtn { "SET" };
     juce::TextButton tabLabBtn { "BASS LAB" };
 
     juce::ToggleButton monoBtn { "MONO" };
@@ -78,6 +83,7 @@ private:
     juce::Component synthPage;
     std::unique_ptr<OscPanel> oscAPanel;
     std::unique_ptr<OscPanel> oscBPanel;
+    std::unique_ptr<OscPanel> oscCPanel;
     std::unique_ptr<SubNoisePanel> subNoisePanel;
     std::unique_ptr<ScopeSpectrum> miniAnalyzer;
     std::unique_ptr<FilterView> filterView;
@@ -89,6 +95,8 @@ private:
     // Secondary tabs
     std::unique_ptr<FxRackView> fxRackView;
     std::unique_ptr<ModMatrixView> modMatrixView;
+    std::unique_ptr<WavetableEditorView> wtEditorView;
+    std::unique_ptr<juce::FileChooser> presetChooser;
     std::unique_ptr<BassLabView> bassLabView;
 
     // Collapsible playable MIDI keyboard + status bar toggle

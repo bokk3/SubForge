@@ -5,7 +5,7 @@
 
 using namespace subforge;
 
-TEST_CASE ("SubForgeEditor constructs, switches all 4 tabs, resizes, and destroys cleanly", "[gui]")
+TEST_CASE ("SubForgeEditor constructs, switches all 5 tabs, resizes, and destroys cleanly", "[gui]")
 {
     SubForgeProcessor proc;
     proc.prepareToPlay (48000.0, 512);
@@ -15,8 +15,9 @@ TEST_CASE ("SubForgeEditor constructs, switches all 4 tabs, resizes, and destroy
     auto* editor = dynamic_cast<SubForgeEditor*> (baseEditor.get());
     REQUIRE (editor != nullptr);
 
-    for (auto tab : { SubForgeEditor::ActiveTab::synth, SubForgeEditor::ActiveTab::fxRack,
-                      SubForgeEditor::ActiveTab::matrix, SubForgeEditor::ActiveTab::bassLab })
+    for (auto tab :
+         { SubForgeEditor::ActiveTab::synth, SubForgeEditor::ActiveTab::fxRack, SubForgeEditor::ActiveTab::matrix,
+           SubForgeEditor::ActiveTab::wtEdit, SubForgeEditor::ActiveTab::bassLab })
     {
         editor->setActiveTab (tab);
         editor->setSize (1320, 820);
@@ -42,9 +43,8 @@ TEST_CASE ("Render SubForge flagship UI screenshots", "[.screenshots]")
 
     SubForgeProcessor proc;
     proc.prepareToPlay (48000.0, 512);
-    proc.loadFactoryPreset (0); // Neuro Reese (active OSC A/B, Sub, Filter, OTT, ModMatrix)
+    proc.loadFactoryPreset (33); // Triple Reese Monster (OSC A + B + C active, Dual Filter, OTT, Flanger, ModMatrix!)
 
-    // Render live bass audio so Oscilloscope, FFT Spectrum, OTT band meters, LFO playhead & Mod rings glow!
     juce::AudioBuffer<float> buf (2, 512);
     juce::MidiBuffer midi;
     for (int b = 0; b < 18; ++b)
@@ -81,5 +81,6 @@ TEST_CASE ("Render SubForge flagship UI screenshots", "[.screenshots]")
     capture (SubForgeEditor::ActiveTab::synth, "synth.png");
     capture (SubForgeEditor::ActiveTab::fxRack, "fx-rack.png");
     capture (SubForgeEditor::ActiveTab::matrix, "matrix.png");
+    capture (SubForgeEditor::ActiveTab::wtEdit, "wt-edit.png");
     capture (SubForgeEditor::ActiveTab::bassLab, "bass-lab.png");
 }

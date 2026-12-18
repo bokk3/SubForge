@@ -4,10 +4,11 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
+
 namespace subforge::state
 {
-// Builds the complete APVTS ParameterLayout for SubForge (all oscs, sub, noise, dual filters, 3 envs, 4 LFOs,
-// 4 macros, 6-slot bass FX rack, and global mono/legato/glide).
+// Builds the complete Serum 1 + Vital feature-parity APVTS ParameterLayout for SubForge.
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
 // Pre-resolved raw atomic parameter pointers so processBlock reads all parameters in O(1) with zero locks/allocs.
@@ -22,14 +23,17 @@ private:
         return p != nullptr ? p->load (std::memory_order_relaxed) : fallback;
     }
 
-    // Global
+    // Global & Voice / Quality
     std::atomic<float>* mono = nullptr;
     std::atomic<float>* legato = nullptr;
+    std::atomic<float>* alwaysGlide = nullptr;
     std::atomic<float>* glide = nullptr;
+    std::atomic<float>* maxVoices = nullptr;
+    std::atomic<float>* oversampling = nullptr;
     std::atomic<float>* bendRange = nullptr;
     std::atomic<float>* masterGain = nullptr;
 
-    // OSC A & B
+    // OSC A, B & C
     struct OscPtrs
     {
         std::atomic<float>* on = nullptr;
@@ -37,22 +41,26 @@ private:
         std::atomic<float>* wtPos = nullptr;
         std::atomic<float>* warpMode = nullptr;
         std::atomic<float>* warp = nullptr;
+        std::atomic<float>* specMode = nullptr;
+        std::atomic<float>* spec = nullptr;
         std::atomic<float>* unison = nullptr;
         std::atomic<float>* detune = nullptr;
         std::atomic<float>* blend = nullptr;
         std::atomic<float>* width = nullptr;
+        std::atomic<float>* power = nullptr;
         std::atomic<float>* stack = nullptr;
         std::atomic<float>* phase = nullptr;
         std::atomic<float>* phaseRand = nullptr;
+        std::atomic<float>* stereoPhase = nullptr;
         std::atomic<float>* oct = nullptr;
         std::atomic<float>* semi = nullptr;
         std::atomic<float>* fine = nullptr;
         std::atomic<float>* level = nullptr;
         std::atomic<float>* pan = nullptr;
     };
-    OscPtrs oscA {}, oscB {};
+    OscPtrs oscA {}, oscB {}, oscC {};
 
-    // Sub & Noise
+    // Sub & Sampler/Noise
     std::atomic<float>* subOn = nullptr;
     std::atomic<float>* subShape = nullptr;
     std::atomic<float>* subOct = nullptr;
@@ -64,12 +72,16 @@ private:
     std::atomic<float>* noiseOn = nullptr;
     std::atomic<float>* noiseType = nullptr;
     std::atomic<float>* noiseColor = nullptr;
+    std::atomic<float>* noisePitch = nullptr;
+    std::atomic<float>* noiseKeytrack = nullptr;
+    std::atomic<float>* noiseOneShot = nullptr;
     std::atomic<float>* noiseLevel = nullptr;
 
     // Filters
     std::atomic<float>* fltParallel = nullptr;
     std::atomic<float>* oscAToF1 = nullptr;
     std::atomic<float>* oscBToF1 = nullptr;
+    std::atomic<float>* oscCToF1 = nullptr;
     std::atomic<float>* subToF1 = nullptr;
     std::atomic<float>* noiseToF1 = nullptr;
     struct FilterPtrs
@@ -81,8 +93,10 @@ private:
         std::atomic<float>* drive = nullptr;
         std::atomic<float>* morph = nullptr;
         std::atomic<float>* mix = nullptr;
+        std::atomic<float>* keytrack = nullptr;
+        std::atomic<float>* pan = nullptr;
     };
-    FilterPtrs flt1 {}, flt2 {};
+    FilterPtrs flt1 {}, flt2 {}, fxFlt {};
 
     // Envelopes
     struct EnvPtrs
@@ -96,7 +110,7 @@ private:
     };
     std::array<EnvPtrs, dsp::kNumEnvs> envs {};
 
-    // LFOs
+    // 6 LFOs
     struct LfoPtrs
     {
         std::atomic<float>* mode = nullptr;
@@ -104,19 +118,33 @@ private:
         std::atomic<float>* rate = nullptr;
         std::atomic<float>* smooth = nullptr;
         std::atomic<float>* phase = nullptr;
+        std::atomic<float>* delay = nullptr;
+        std::atomic<float>* rise = nullptr;
         std::atomic<float>* bipolar = nullptr;
     };
     std::array<LfoPtrs, dsp::kNumLfos> lfos {};
 
+    // 2 Random / Chaos Generators
+    struct RandomPtrs
+    {
+        std::atomic<float>* style = nullptr;
+        std::atomic<float>* sync = nullptr;
+        std::atomic<float>* rate = nullptr;
+        std::atomic<float>* bipolar = nullptr;
+        std::atomic<float>* stereo = nullptr;
+    };
+    std::array<RandomPtrs, dsp::kNumRandoms> randoms {};
+
     // Macros
     std::array<std::atomic<float>*, 4> macros {};
 
-    // FX Rack
+    // 9-Slot FX Rack
     std::atomic<float>* distOn = nullptr;
     std::atomic<float>* distMode = nullptr;
     std::atomic<float>* distDrive = nullptr;
     std::atomic<float>* distTone = nullptr;
     std::atomic<float>* distMix = nullptr;
+    std::atomic<float>* distPreFilter = nullptr;
 
     std::atomic<float>* ottOn = nullptr;
     std::atomic<float>* ottDepth = nullptr;
@@ -129,6 +157,15 @@ private:
     std::atomic<float>* chorusRate = nullptr;
     std::atomic<float>* chorusDepth = nullptr;
     std::atomic<float>* chorusMix = nullptr;
+    std::atomic<float>* dimSize = nullptr;
+    std::atomic<float>* dimMix = nullptr;
+
+    std::atomic<float>* flangerOn = nullptr;
+    std::atomic<float>* flangerRate = nullptr;
+    std::atomic<float>* flangerDepth = nullptr;
+    std::atomic<float>* flangerFb = nullptr;
+    std::atomic<float>* flangerPhase = nullptr;
+    std::atomic<float>* flangerMix = nullptr;
 
     std::atomic<float>* phaserOn = nullptr;
     std::atomic<float>* phaserRate = nullptr;
@@ -136,18 +173,28 @@ private:
     std::atomic<float>* phaserFb = nullptr;
     std::atomic<float>* phaserMix = nullptr;
 
+    std::atomic<float>* delayOn = nullptr;
+    std::atomic<float>* delayMode = nullptr;
+    std::atomic<float>* delaySyncL = nullptr;
+    std::atomic<float>* delaySyncR = nullptr;
+    std::atomic<float>* delayFb = nullptr;
+    std::atomic<float>* delayFilter = nullptr;
+    std::atomic<float>* delayMix = nullptr;
+
+    std::atomic<float>* reverbOn = nullptr;
+    std::atomic<float>* reverbSize = nullptr;
+    std::atomic<float>* reverbDecay = nullptr;
+    std::atomic<float>* reverbPreDelay = nullptr;
+    std::atomic<float>* reverbDamp = nullptr;
+    std::atomic<float>* reverbLowCut = nullptr;
+    std::atomic<float>* reverbMix = nullptr;
+
     std::atomic<float>* eqOn = nullptr;
     std::atomic<float>* eqLow = nullptr;
     std::atomic<float>* eqMidFreq = nullptr;
     std::atomic<float>* eqMid = nullptr;
     std::atomic<float>* eqHigh = nullptr;
     std::atomic<float>* monoBelow = nullptr;
-
-    std::atomic<float>* spaceOn = nullptr;
-    std::atomic<float>* spaceSize = nullptr;
-    std::atomic<float>* spaceDecay = nullptr;
-    std::atomic<float>* spaceMix = nullptr;
-
     std::atomic<float>* limiterOn = nullptr;
 };
 } // namespace subforge::state

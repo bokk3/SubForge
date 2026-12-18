@@ -35,7 +35,6 @@ void WavetableOscillator::reset (float phaseOffset, float phaseRandom, std::uint
 {
     for (int i = 0; i < kMaxUnisonVoices; ++i)
     {
-        // Voice 0 stays strictly phase-locked when phaseRandom == 0 for rock-solid bass transients.
         const auto spread = (i == 0) ? 0.0f : (static_cast<float> (i) * 0.16180339f);
         const auto randOff = phaseRandom > 0.0001f ? nextRand01 (rngState) * phaseRandom : 0.0f;
         phases[static_cast<std::size_t> (i)] =
@@ -64,21 +63,16 @@ float WavetableOscillator::applyPhaseWarp (float phase01, WarpMode mode, float a
             return wrap01 (phase01 * (1.0f + a * 7.0f));
 
         case WarpMode::bendPlus:
-        {
-            const auto exp = 1.0f + a * 4.0f;
-            return std::pow (phase01, exp);
-        }
+            return std::pow (phase01, 1.0f + a * 4.0f);
+
         case WarpMode::bendMinus:
-        {
-            const auto exp = 1.0f / (1.0f + a * 4.0f);
-            return std::pow (phase01, exp);
-        }
+            return std::pow (phase01, 1.0f / (1.0f + a * 4.0f));
+
         case WarpMode::bendPlusMinus:
         {
             const auto x = phase01 * 2.0f - 1.0f;
             const auto sign = x < 0.0f ? -1.0f : 1.0f;
-            const auto exp = 1.0f + a * 3.5f;
-            return 0.5f * (1.0f + sign * std::pow (std::abs (x), exp));
+            return 0.5f * (1.0f + sign * std::pow (std::abs (x), 1.0f + a * 3.5f));
         }
         case WarpMode::pwm:
         {
@@ -99,7 +93,7 @@ float WavetableOscillator::applyPhaseWarp (float phase01, WarpMode mode, float a
         }
         case WarpMode::quantize:
         {
-            const auto steps = 64.0f - a * 58.0f; // 64 down to 6 steps
+            const auto steps = 64.0f - a * 58.0f;
             return std::floor (phase01 * steps) / steps;
         }
     }
@@ -121,6 +115,99 @@ float WavetableOscillator::applyAmpWarp (float sample, float phase01, WarpMode m
     return sample;
 }
 
+float WavetableOscillator::sampleSpectral (const Wavetable& table, int mip, float wtPos, float phase01,
+                                           SpectralMorph mode, float amount) noexcept
+{
+    const auto base = table.sampleMorphed (mip, wtPos, phase01);
+    const auto a = juce::jlimit (0.0f, 1.0f, amount);
+    if (mode == SpectralMorph::off || mode == SpectralMorph::count || a < 1.0e-4f)
+        return base;
+
+    switch (mode)
+    {
+        case SpectralMorph::formantShift:
+        {
+            // Windowed formant pitch shift (Vital Formant Scale): preserves fundamental envelope while shifting
+            // spectrum!
+            const auto ratio = 1.0f + a * 5.0f;
+            const auto win = 0.5f * (1.0f - std::cos (kTwoPi * phase01));
+            const auto shifted =
+                table.sampleMorphed (std::min (kNumMipLevels - 1, mip + 1), wtPos, wrap01 (phase01 * ratio));
+            return base * (1.0f - a * 0.75f) + shifted * win * (0.4f + a * 0.9f);
+        }
+        case SpectralMorph::harmStretch:
+        {
+            // Harmonic / inharmonic upper partial stretch via octaved + 5th spectral layering.
+            const auto hiMip = std::min (kNumMipLevels - 1, mip + 1);
+            const auto h2 = table.sampleMorphed (hiMip, wtPos, wrap01 (phase01 * (1.5f + a * 2.5f)));
+            return base * (1.0f - 0.55f * a) + h2 * (0.75f * a);
+        }
+        case SpectralMorph::oddEven:
+        {
+            // Odd vs Even harmonic isolation: 0.5*(f(p) - f(p+0.5)) isolates odd harmonics!
+            const auto opp = table.sampleMorphed (mip, wtPos, wrap01 (phase01 + 0.5f));
+            const auto oddOnly = 0.5f * (base - opp);
+            const auto evenOnly = 0.5f * (base + opp);
+            const auto shaped = a < 0.5f ? (base + (oddOnly - base) * (a * 2.0f))
+                                         : (oddOnly + (evenOnly - oddOnly) * ((a - 0.5f) * 2.0f));
+            return shaped;
+        }
+        case SpectralMorph::spectralComb:
+        {
+            // Periodic phase-offset spectral comb notches across harmonics.
+            const auto shift = 0.04f + a * 0.42f;
+            const auto delayed = table.sampleMorphed (mip, wtPos, wrap01 (phase01 + shift));
+            return (base - delayed * (0.85f * a)) / (1.0f + 0.35f * a);
+        }
+        case SpectralMorph::smear:
+        {
+            // Harmonic smear: blends adjacent wavetable frames + micro phase offsets.
+            const auto p1 =
+                table.sampleMorphed (mip, std::clamp (wtPos + a * 0.18f, 0.0f, 1.0f), wrap01 (phase01 + 0.03f * a));
+            const auto p2 =
+                table.sampleMorphed (mip, std::clamp (wtPos - a * 0.18f, 0.0f, 1.0f), wrap01 (phase01 - 0.03f * a));
+            return (base + (p1 + p2) * 0.5f * a) / (1.0f + a);
+        }
+        case SpectralMorph::lowPass:
+        {
+            // Spectral mip low-pass (smoothly crossfades into higher band-limited mip levels!).
+            const auto targetMipF = static_cast<float> (mip) + a * static_cast<float> (kNumMipLevels - 1 - mip);
+            const auto m0 = juce::jlimit (0, kNumMipLevels - 1, static_cast<int> (targetMipF));
+            const auto m1 = std::min (kNumMipLevels - 1, m0 + 1);
+            const auto frac = targetMipF - static_cast<float> (m0);
+            const auto s0 = table.sampleMorphed (m0, wtPos, phase01);
+            const auto s1 = table.sampleMorphed (m1, wtPos, phase01);
+            return s0 + frac * (s1 - s0);
+        }
+        case SpectralMorph::highPass:
+        {
+            // Spectral high-pass: subtracts low-harmonic mip from full bandwidth table!
+            const auto lpMip = juce::jlimit (mip, kNumMipLevels - 1, mip + 1 + static_cast<int> (a * 5.0f));
+            const auto low = table.sampleMorphed (lpMip, wtPos, phase01);
+            return base - low * a * 0.92f;
+        }
+        case SpectralMorph::shepard:
+        {
+            // Shepard octave spectral illusion: crossfades fundamental -> +1 oct -> +2 oct continuously.
+            const auto hiMip = std::min (kNumMipLevels - 1, mip + 1);
+            const auto oct1 = table.sampleMorphed (hiMip, wtPos, wrap01 (phase01 * 2.0f));
+            const auto oct2 =
+                table.sampleMorphed (std::min (kNumMipLevels - 1, mip + 2), wtPos, wrap01 (phase01 * 4.0f));
+            return base * (1.0f - a) + oct1 * std::sin (a * std::numbers::pi_v<float>) + oct2 * (a * a * 0.7f);
+        }
+        case SpectralMorph::phaseDisperse:
+        {
+            // Allpass-like spectral phase dispersion (classic Vital/Serum laser/neuro zap!).
+            const auto disp = std::sin (kTwoPi * phase01 * (2.0f + a * 6.0f)) * (0.09f * a);
+            return table.sampleMorphed (mip, wtPos, wrap01 (phase01 + disp));
+        }
+        case SpectralMorph::off:
+        case SpectralMorph::count:
+            break;
+    }
+    return base;
+}
+
 void WavetableOscillator::processSample (const Wavetable& table, const OscParams& params, float baseHz, float fmCrossIn,
                                          float fmSubIn, float& outL, float& outR, float& outCenter) noexcept
 {
@@ -135,7 +222,6 @@ void WavetableOscillator::processSample (const Wavetable& table, const OscParams
     const auto oscHz = std::clamp (baseHz * pitchMul, 5.0f, static_cast<float> (sampleRate * 0.45));
     const auto baseInc = oscHz / static_cast<float> (sampleRate);
 
-    // Subtle energy compensation for stacked unison voices.
     const auto gainNorm = params.level / std::sqrt (static_cast<float> (nVoices));
     const auto panAngle = (params.pan + 1.0f) * 0.25f * std::numbers::pi_v<float>;
     const auto panL = std::cos (panAngle);
@@ -148,16 +234,19 @@ void WavetableOscillator::processSample (const Wavetable& table, const OscParams
         fmMod = fmSubIn * params.warpAmount * 0.48f;
 
     const bool rmActive = params.warpMode == WarpMode::rmCross && params.warpAmount > 1.0e-4f;
+    const bool stereoSplit = params.stereoPhase > 1.0e-3f;
+    const float detunePow = std::pow (2.5f, params.unisonPower);
 
     float sumL = 0.0f;
     float sumR = 0.0f;
     for (int v = 0; v < nVoices; ++v)
     {
-        float normPos = 0.0f; // -1..+1 across unison spread
+        float normPos = 0.0f;
         if (nVoices > 1)
             normPos = (2.0f * static_cast<float> (v) / static_cast<float> (nVoices - 1)) - 1.0f;
 
-        float detuneSemi = normPos * params.unisonDetune * 1.15f;
+        const float shapedPos = (normPos < 0.0f ? -1.0f : 1.0f) * std::pow (std::abs (normPos), detunePow);
+        float detuneSemi = shapedPos * params.unisonDetune * 1.25f;
         if (params.stack == UnisonStack::octave && (v % 3 == 2))
             detuneSemi += 12.0f;
         else if (params.stack == UnisonStack::fifth && (v % 3 == 2))
@@ -165,17 +254,27 @@ void WavetableOscillator::processSample (const Wavetable& table, const OscParams
 
         const auto voiceInc = baseInc * std::pow (2.0f, detuneSemi / 12.0f);
         auto& ph = phases[static_cast<std::size_t> (v)];
-        const auto readPhase = wrap01 (applyPhaseWarp (ph, params.warpMode, params.warpAmount) + fmMod);
-
         const auto effectiveInc =
             params.warpMode == WarpMode::sync ? voiceInc * (1.0f + params.warpAmount * 7.0f) : voiceInc;
         const auto mip = Wavetable::mipForIncrement (effectiveInc);
-        auto s = table.sampleMorphed (mip, params.wtPos, readPhase);
-        s = applyAmpWarp (s, ph, params.warpMode, params.warpAmount);
-        if (rmActive)
-            s = s * (1.0f - params.warpAmount) + (s * fmCrossIn) * params.warpAmount;
 
-        // Advance phase.
+        const auto readPhaseL = wrap01 (applyPhaseWarp (ph, params.warpMode, params.warpAmount) + fmMod);
+        auto sL = sampleSpectral (table, mip, params.wtPos, readPhaseL, params.spectralMode, params.spectralAmount);
+        sL = applyAmpWarp (sL, ph, params.warpMode, params.warpAmount);
+        if (rmActive)
+            sL = sL * (1.0f - params.warpAmount) + (sL * fmCrossIn) * params.warpAmount;
+
+        float sR = sL;
+        if (stereoSplit)
+        {
+            const auto phR = wrap01 (ph + params.stereoPhase * 0.5f);
+            const auto readPhaseR = wrap01 (applyPhaseWarp (phR, params.warpMode, params.warpAmount) + fmMod);
+            sR = sampleSpectral (table, mip, params.wtPos, readPhaseR, params.spectralMode, params.spectralAmount);
+            sR = applyAmpWarp (sR, phR, params.warpMode, params.warpAmount);
+            if (rmActive)
+                sR = sR * (1.0f - params.warpAmount) + (sR * fmCrossIn) * params.warpAmount;
+        }
+
         ph = wrap01 (ph + voiceInc);
 
         const auto isCenter = (nVoices == 1) || (params.stack == UnisonStack::center && v == nVoices / 2);
@@ -184,10 +283,10 @@ void WavetableOscillator::processSample (const Wavetable& table, const OscParams
         const auto vl = std::sqrt (0.5f * (1.0f - vPan));
         const auto vr = std::sqrt (0.5f * (1.0f + vPan));
 
-        sumL += s * voiceGain * vl;
-        sumR += s * voiceGain * vr;
+        sumL += sL * voiceGain * vl;
+        sumR += sR * voiceGain * vr;
         if (v == 0)
-            outCenter = s;
+            outCenter = sL;
     }
 
     outL = sumL * gainNorm * panL * 1.41421356f;
@@ -253,6 +352,8 @@ void NoiseOscillator::trigger() noexcept
 {
     clickEnv = 1.0f;
     clickPhase = 0.0f;
+    samplePos = 0.0;
+    sampleFinished = false;
 }
 
 float NoiseOscillator::nextWhite() noexcept
@@ -260,11 +361,67 @@ float NoiseOscillator::nextWhite() noexcept
     return nextRand01 (rng) * 2.0f - 1.0f;
 }
 
-void NoiseOscillator::processSample (NoiseType type, float color, float& outL, float& outR) noexcept
+NoiseSamplePtr NoiseOscillator::loadSampleFile (const juce::File& file)
 {
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
+    if (reader == nullptr || reader->lengthInSamples <= 0)
+        return {};
+
+    const int maxLen = static_cast<int> (std::min<juce::int64> (reader->lengthInSamples, 48000 * 12));
+    juce::AudioBuffer<float> tmp (static_cast<int> (std::min<unsigned int> (reader->numChannels, 2u)), maxLen);
+    if (! reader->read (&tmp, 0, maxLen, 0, true, reader->numChannels > 1))
+        return {};
+
+    auto data = std::make_shared<NoiseSampleData>();
+    data->name = file.getFileNameWithoutExtension();
+    data->sampleRate = reader->sampleRate > 8000.0 ? reader->sampleRate : 48000.0;
+    data->left.assign (tmp.getReadPointer (0), tmp.getReadPointer (0) + maxLen);
+    if (tmp.getNumChannels() > 1)
+        data->right.assign (tmp.getReadPointer (1), tmp.getReadPointer (1) + maxLen);
+    else
+        data->right = data->left;
+    return data;
+}
+
+void NoiseOscillator::processSample (NoiseType type, float color, float pitchSemi, bool keytrack, bool oneShot,
+                                     float midiNote, const NoiseSampleData* userSample, float& outL,
+                                     float& outR) noexcept
+{
+    if (type == NoiseType::userSample)
+    {
+        if (userSample == nullptr || userSample->left.empty() || sampleFinished)
+        {
+            outL = 0.0f;
+            outR = 0.0f;
+            return;
+        }
+        const auto len = static_cast<int> (userSample->left.size());
+        const double semi = static_cast<double> (pitchSemi) + (keytrack ? static_cast<double> (midiNote - 60.0f) : 0.0);
+        const double inc = (userSample->sampleRate / sampleRate) * std::pow (2.0, semi / 12.0);
+        const int i0 = static_cast<int> (samplePos);
+        const int i1 = oneShot ? std::min (len - 1, i0 + 1) : ((i0 + 1) % len);
+        const float frac = static_cast<float> (samplePos - static_cast<double> (i0));
+        outL = userSample->left[static_cast<std::size_t> (i0)] * (1.0f - frac) +
+               userSample->left[static_cast<std::size_t> (i1)] * frac;
+        outR = userSample->right[static_cast<std::size_t> (i0)] * (1.0f - frac) +
+               userSample->right[static_cast<std::size_t> (i1)] * frac;
+        samplePos += inc;
+        if (samplePos >= static_cast<double> (len))
+        {
+            if (oneShot)
+                sampleFinished = true;
+            else
+                samplePos = std::fmod (samplePos, static_cast<double> (len));
+        }
+        return;
+    }
+
     const auto wL = nextWhite();
     const auto wR = nextWhite();
     const auto c = juce::jlimit (0.05f, 0.98f, color);
+    const auto pitchMul = std::pow (2.0f, pitchSemi / 12.0f);
 
     switch (type)
     {
@@ -294,7 +451,8 @@ void NoiseOscillator::processSample (NoiseType type, float color, float& outL, f
         }
         case NoiseType::metallicGrit:
         {
-            clickPhase = wrap01 (clickPhase + (400.0f + c * 3200.0f) / static_cast<float> (sampleRate));
+            clickPhase = wrap01 (clickPhase + std::clamp ((400.0f + c * 3200.0f) * pitchMul, 60.0f, 16000.0f) /
+                                                  static_cast<float> (sampleRate));
             const auto ring = std::sin (kTwoPi * clickPhase);
             outL = wL * ring * 1.2f;
             outR = wR * ring * 1.2f;
@@ -304,19 +462,20 @@ void NoiseOscillator::processSample (NoiseType type, float color, float& outL, f
         {
             const auto decay = std::exp (-1.0f / (static_cast<float> (sampleRate) * (0.002f + c * 0.015f)));
             clickEnv *= decay;
-            clickPhase = wrap01 (clickPhase + (1400.0f * clickEnv + 180.0f) / static_cast<float> (sampleRate));
+            clickPhase =
+                wrap01 (clickPhase + (1400.0f * clickEnv + 180.0f) * pitchMul / static_cast<float> (sampleRate));
             const auto click = (std::sin (kTwoPi * clickPhase) * 0.7f + wL * 0.3f) * clickEnv;
             outL = click;
             outR = click;
             return;
         }
+        case NoiseType::userSample:
         case NoiseType::count:
             outL = 0.0f;
             outR = 0.0f;
             return;
     }
 
-    // Simple 1-pole colour tilt.
     lp += c * ((outL + outR) * 0.5f - lp);
     outL = outL * c + lp * (1.0f - c);
     outR = outR * c + lp * (1.0f - c);

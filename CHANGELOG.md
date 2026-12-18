@@ -1,21 +1,21 @@
 # Changelog
 
-All notable changes to SubForge are documented in this file.
-Adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
+All notable changes to **SubForge** are documented here.
 
 ## [Unreleased]
 
+### Added — Serum 1 + Vital Full Feature Parity
+- **OSC C**: Third full 16-voice band-limited wavetable oscillator with 3D wireframe preview & `ADV` popover.
+- **10 Vital-style Spectral Morph modes** running simultaneously with the 14 Phase/FM/RM Warp modes on all 3 oscillators (`Formant`, `Harm Stretch`, `Odd/Even`, `Comb Spec`, `Smear`, `Spec LP/HP`, `Shepard`, `Phase Disperse`), plus Stereo Phase and Unison Detune Power.
+- **Interactive Wavetable Editor (`WT EDIT` tab)**: 2D freehand drawing, 64-partial FFT additive harmonic bar editor, Serum-style recursive-descent math Formula Parser (`x`, `z`, `pi`, functions), Linear & Spectral keyframe morphing, Normalize/Remove DC/Mirror/Reverse, and live push to OSC A/B/C.
+- **Sampler / Noise Oscillator**: Custom `.wav` sample import with Pitch, Keytrack, and One-Shot/Loop playback.
+- **Dual 24-Mode ZDF Filters**: Added LP 6/18, Dirty Ladder, HP 6, Vital continuous `LP-BP-HP Blend`, Peak Bell, Flange +/−, Phaser 4/8, Vocal Talk, Reverb Filter, plus Filter Keytrack, Stereo Pan, and OSC C routing.
+- **6 Drawable MSEG LFOs** (with Delay & Rise/Fade-in) + **2 Vital-style Random / Chaos Generators** (`Perlin`, `S&H`, `Sine Interp`, `Lorenz Attractor`) + Aftertouch & Pitch Bend mod sources.
+- **64-Slot Modulation Matrix**: Added Serum-style `AUX SRC` multiplicative scaling and Vital/Serum Remap Curve.
+- **Reorderable 9-Module FX Rack**: Added 10-mode Distortion with Pre/Post Filter, Hyper + Dimension expander, Stereo Flanger, 8-Stage Phaser, Tempo-Synced Stereo/Ping-Pong/Mid-Side Delay, 4-Line Hadamard FDN Reverb, and 3rd 24-mode FX Filter — all dynamically reorderable in real time.
+- **Oversampling (`1x` / `2x` / `4x`)**, **1–32 Voice Polyphony**, Always-Glide, and Settings popover (`SET`).
+- **40 Factory Presets** (adding `Leads & Plucks` and `Pads & Atmos`), live preset search, and `.sfpreset` User Preset Save/Load.
+
 ## [0.1.0] - 2026-12-13
 
-Initial flagship release of **SubForge** — a Serum / Vital-caliber wavetable synthesizer engineered for modern basslines.
-
-### Added
-- **24 Band-Limited Bass Wavetables** (64 morphable frames × 2048 samples with FFT octave mip-maps) + custom `.wav` wavetable import.
-- **Dual Wavetable Oscillators (OSC A & OSC B)** with up to 16-voice stereo unison, phase-locked transients, and 12 real-time warp modes (Sync, Bend +/-, PWM, Asym, Flip, Mirror, Quantize, Wavefold, FM/RM cross-osc, FM from Sub).
-- **Dedicated Phase-Locked Sub Oscillator** (6 shapes, drive, optional Direct-Out bypass past filters/FX) + **Noise/Transient Layer** (6 types incl. Sub Click).
-- **Dual Zero-Delay Feedback Multi-Mode Filters** (Serial/Parallel routing, 12 bass filter modes incl. LP 12/24, Acid 18 dB, Dual Notch, Comb +/-, Formant Vowel, Allpass Phaser).
-- **Modulation Engine:** 3 curved DADSR Envelopes, 4 Drawable Multi-Segment LFOs/MSEGs with tempo sync & shape presets, 4 Macros, Velocity/Modwheel/Keytrack, and a 32-slot Drag-and-Drop Modulation Matrix with live 60 FPS animated knob rings.
-- **6-Slot Reorderable Bass FX Rack:** Multi-mode Distortion/Wavefolder, 3-Band Multiband OTT Compressor, Bass-Safe Hyper/Dimension Chorus, 6-Stage Phaser/Flanger, 3-Band Parametric EQ + Sub-Safe Mono Maker & Soft Limiter, and High-Passed Space Delay/Reverb.
-- **28 Factory Bass Presets** across Neuro/DnB, Dubstep/Wobble, Techno/Acid, House/Garage, and Pure Subs, plus JSON user presets & Init/Randomize.
-- **Obsidian & Electric Cyan / Acid Lime 2027 UI:** Interactive 3D wireframe wavetable scopes, live filter frequency-response graph, interactive Envelope & LFO/MSEG editors, real-time phase-locked Oscilloscope + FFT Spectrum Analyzer, Bass Lab macro performance view, and playable on-screen keyboard.
-- **Cross-platform CI, Catch2 DSP/RT/UI tests, Windows Inno Setup & macOS Universal `.pkg` installers.**
+- Initial release of SubForge bassline wavetable synthesizer (VST3, AU, Standalone).

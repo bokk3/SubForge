@@ -15,7 +15,7 @@ struct EnvelopeParams
     float decaySec = 0.35f;
     float sustain = 0.75f;
     float releaseSec = 0.08f;
-    float curve = -0.35f; // -1..+1 exponential/logarithmic curve shaping
+    float curve = -0.35f;
 };
 
 class Envelope
@@ -55,9 +55,9 @@ private:
 // ---------------------------------------------------------------------------------------------------------------------
 enum class LfoMode : std::uint8_t
 {
-    trigger = 0, // restarts on every note-on
-    envelope,    // one-shot MSEG (holds final node)
-    freeRun,     // free-running
+    trigger = 0,
+    envelope,
+    freeRun,
     off,
     count
 };
@@ -113,14 +113,13 @@ inline juce::StringArray lfoShapePresetNames()
 
 struct LfoNode
 {
-    float x = 0.0f;     // 0..1 time
-    float y = 0.0f;     // 0..1 level
-    float curve = 0.0f; // -1..+1 tension
+    float x = 0.0f;
+    float y = 0.0f;
+    float curve = 0.0f;
 };
 
 inline constexpr int kMaxLfoNodes = 16;
 
-// Mutable shape owned on message thread, snapshotted atomically / copied per block to audio thread.
 struct LfoShape
 {
     std::array<LfoNode, kMaxLfoNodes> nodes {};
@@ -137,6 +136,8 @@ struct LfoParams
     float rateHz = 2.0f;
     float smooth = 0.05f;
     float phaseOffset = 0.0f;
+    float delaySec = 0.0f; // Serum/Vital LFO Delay before start (0..2 s)
+    float riseSec = 0.0f;  // Serum/Vital LFO Rise / Fade-in (0..2 s)
     bool bipolar = false;
 };
 
@@ -147,7 +148,7 @@ public:
     void trigger (float phaseOffset) noexcept;
     void reset() noexcept;
 
-    float processSample (const LfoParams& params, const LfoShape& shape, double bpm) noexcept;
+    float processSample (const LfoParams& params, const LfoShape& shape, double bpm, float rateMul = 1.0f) noexcept;
     float getPhase() const noexcept { return phase; }
     float getCurrentValue() const noexcept { return currentOut; }
 
@@ -158,6 +159,53 @@ private:
     float phase = 0.0f;
     float smoothed = 0.0f;
     float currentOut = 0.0f;
+    float elapsedSec = 0.0f;
     bool finished = false;
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Vital-style Dedicated Random / Chaos LFO Generator (Perlin, Sample & Hold, Sine Interpolate, Lorenz Attractor).
+enum class RandomStyle : std::uint8_t
+{
+    perlin = 0,
+    sampleHold,
+    sineInterp,
+    lorenz,
+    count
+};
+
+inline juce::StringArray randomStyleNames()
+{
+    return { "Perlin", "S&H", "Sine Interp", "Lorenz" };
+}
+
+struct RandomParams
+{
+    RandomStyle style = RandomStyle::perlin;
+    LfoSyncRate sync = LfoSyncRate::quarter;
+    float rateHz = 1.5f;
+    bool bipolar = true;
+    bool stereo = false;
+};
+
+class RandomGenerator
+{
+public:
+    void prepare (double newSampleRate) noexcept;
+    void reset (std::uint32_t seed) noexcept;
+    float processSample (const RandomParams& params, double bpm) noexcept;
+    float getCurrentValue() const noexcept { return currentOut; }
+
+private:
+    float nextRand01() noexcept;
+
+    double sampleRate = 48000.0;
+    std::uint32_t rng = 0x71c3a925u;
+    float phase = 0.0f;
+    float prevVal = 0.5f;
+    float targetVal = 0.5f;
+    float currentOut = 0.0f;
+    // Lorenz attractor state
+    float lx = 0.1f, ly = 0.0f, lz = 0.0f;
 };
 } // namespace subforge::dsp

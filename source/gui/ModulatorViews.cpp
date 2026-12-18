@@ -237,10 +237,11 @@ LfoEditorView::LfoEditorView (juce::AudioProcessorValueTreeState& apvts, dsp::Sy
     : state (apvts)
     , engine (synthEngine)
 {
-    const std::array<juce::String, 4> names { "LFO 1", "LFO 2", "LFO 3", "LFO 4" };
-    const std::array<dsp::ModSource, 4> sources { dsp::ModSource::lfo1, dsp::ModSource::lfo2, dsp::ModSource::lfo3,
-                                                  dsp::ModSource::lfo4 };
-    const std::array<juce::Colour, 4> cols { theme::lime, theme::cyan, theme::violet, theme::amber };
+    const std::array<juce::String, 6> names { "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6" };
+    const std::array<dsp::ModSource, 6> sources { dsp::ModSource::lfo1, dsp::ModSource::lfo2, dsp::ModSource::lfo3,
+                                                  dsp::ModSource::lfo4, dsp::ModSource::lfo5, dsp::ModSource::lfo6 };
+    const std::array<juce::Colour, 6> cols { theme::lime,  theme::cyan,  theme::violet,
+                                             theme::amber, theme::coral, theme::cyanBright };
 
     shapePresetBox.addItemList (dsp::lfoShapePresetNames(), 1);
     shapePresetBox.setTextWhenNothingSelected ("Shape...");
@@ -258,7 +259,7 @@ LfoEditorView::LfoEditorView (juce::AudioProcessorValueTreeState& apvts, dsp::Sy
     for (int i = 0; i < dsp::kNumLfos; ++i)
     {
         const auto u = static_cast<std::size_t> (i);
-        tabs[u].setButtonText (names[u]);
+        tabs[u].setButtonText (juce::String (i + 1));
         tabs[u].onClick = [this, i] { selectLfo (i); };
         addAndMakeVisible (tabs[u]);
 
@@ -287,10 +288,16 @@ LfoEditorView::LfoEditorView (juce::AudioProcessorValueTreeState& apvts, dsp::Sy
                                               formatPct);
         s.phase = std::make_unique<ModKnob> (apvts, engine.getModMatrix(), pre + "_phase", "PHASE", cols[u], false,
                                              formatPct);
+        s.delay = std::make_unique<ModKnob> (apvts, engine.getModMatrix(), pre + "_delay", "DELAY", cols[u], false,
+                                             [] (float v) { return juce::String (v, 2) + " s"; });
+        s.rise = std::make_unique<ModKnob> (apvts, engine.getModMatrix(), pre + "_rise", "RISE", cols[u], false,
+                                            [] (float v) { return juce::String (v, 2) + " s"; });
 
         addChildComponent (*s.rate);
         addChildComponent (*s.smooth);
         addChildComponent (*s.phase);
+        addChildComponent (*s.delay);
+        addChildComponent (*s.rise);
     }
 
     selectLfo (0);
@@ -311,6 +318,8 @@ void LfoEditorView::selectLfo (int idx)
         sets[u].rate->setVisible (vis);
         sets[u].smooth->setVisible (vis);
         sets[u].phase->setVisible (vis);
+        sets[u].delay->setVisible (vis);
+        sets[u].rise->setVisible (vis);
     }
     repaint();
 }
@@ -318,9 +327,12 @@ void LfoEditorView::selectLfo (int idx)
 void LfoEditorView::refreshTelemetry() noexcept
 {
     const auto u = static_cast<std::size_t> (selected);
-    const std::array<dsp::ModSource, 4> sources { dsp::ModSource::lfo1, dsp::ModSource::lfo2, dsp::ModSource::lfo3,
-                                                  dsp::ModSource::lfo4 };
+    const std::array<dsp::ModSource, 6> sources { dsp::ModSource::lfo1, dsp::ModSource::lfo2, dsp::ModSource::lfo3,
+                                                  dsp::ModSource::lfo4, dsp::ModSource::lfo5, dsp::ModSource::lfo6 };
     badges[u]->setActivity (engine.getModMatrix().getSourceLevel (sources[u]));
+    for (auto* k :
+         { sets[u].rate.get(), sets[u].smooth.get(), sets[u].phase.get(), sets[u].delay.get(), sets[u].rise.get() })
+        k->refreshTelemetry();
     const float nextPhase = engine.getLfoPhase (selected);
     if (std::abs (nextPhase - livePhase) > 0.002f)
     {
@@ -335,7 +347,7 @@ void LfoEditorView::resized()
     auto top = b.removeFromTop (22);
     for (int i = 0; i < dsp::kNumLfos; ++i)
     {
-        tabs[static_cast<std::size_t> (i)].setBounds (top.removeFromLeft (52));
+        tabs[static_cast<std::size_t> (i)].setBounds (top.removeFromLeft (30));
         top.removeFromLeft (3);
     }
     auto badgeArea = top.removeFromRight (92);
@@ -351,7 +363,7 @@ void LfoEditorView::resized()
     leftControls.removeFromTop (6);
     auto syncRow = leftControls.removeFromTop (26);
 
-    const int kw = bottom.getWidth() / 3;
+    const int kw = bottom.getWidth() / 5;
     for (auto& s : sets)
     {
         auto mRow = modeRow;
@@ -363,7 +375,9 @@ void LfoEditorView::resized()
         auto kr = bottom;
         s.rate->setBounds (kr.removeFromLeft (kw));
         s.smooth->setBounds (kr.removeFromLeft (kw));
-        s.phase->setBounds (kr);
+        s.phase->setBounds (kr.removeFromLeft (kw));
+        s.delay->setBounds (kr.removeFromLeft (kw));
+        s.rise->setBounds (kr);
     }
 
     b.removeFromBottom (5);

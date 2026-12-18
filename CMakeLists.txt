@@ -54,6 +54,7 @@ set(SUBFORGE_CORE_SOURCES
     source/PluginProcessor.cpp
     source/PluginEditor.cpp
     source/dsp/WavetableBank.cpp
+    source/dsp/WavetableEditor.cpp
     source/dsp/Oscillator.cpp
     source/dsp/Filter.cpp
     source/dsp/Modulators.cpp
@@ -71,7 +72,9 @@ set(SUBFORGE_CORE_SOURCES
     source/gui/ScopeSpectrum.cpp
     source/gui/FxRackView.cpp
     source/gui/ModMatrixView.cpp
-    source/gui/BassLabView.cpp)
+    source/gui/BassLabView.cpp
+    source/gui/ParamPanel.cpp
+    source/gui/WavetableEditorView.cpp)
 
 add_library(subforge_core INTERFACE)
 target_sources(subforge_core INTERFACE ${SUBFORGE_CORE_SOURCES})

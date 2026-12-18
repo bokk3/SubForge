@@ -64,15 +64,16 @@ private:
     juce::ToggleButton parallelBtn { "PAR" };
     juce::ToggleButton routeABtn { "A" };
     juce::ToggleButton routeBBtn { "B" };
+    juce::ToggleButton routeCBtn { "C" };
     juce::ToggleButton routeSubBtn { "SUB" };
     juce::ToggleButton routeNoiseBtn { "N" };
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAtt1, onAtt2, parallelAtt;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> routeAAtt, routeBAtt, routeSubAtt,
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> routeAAtt, routeBAtt, routeCAtt, routeSubAtt,
         routeNoiseAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeAtt1, typeAtt2;
 
-    std::unique_ptr<ModKnob> cutoff1, res1, drive1, morph1, mix1;
-    std::unique_ptr<ModKnob> cutoff2, res2, drive2, morph2, mix2;
+    std::unique_ptr<ModKnob> cutoff1, res1, drive1, morph1, mix1, key1, pan1;
+    std::unique_ptr<ModKnob> cutoff2, res2, drive2, morph2, mix2, key2, pan2;
 };
 } // namespace subforge
