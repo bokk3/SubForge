@@ -83,11 +83,12 @@ jobs:
           unzip -q pluginval.zip -d pluginval
           PV=pluginval/pluginval.app/Contents/MacOS/pluginval
           "$PV" --strictness-level 10 --skip-gui-tests --validate "build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/VST3/${{ env.PLUGIN_NAME }}.vst3"
-          "$PV" --strictness-level 10 --skip-gui-tests --validate "build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/AU/${{ env.PLUGIN_NAME }}.component"
           mkdir -p ~/Library/Audio/Plug-Ins/Components
+          rm -rf ~/Library/Audio/Plug-Ins/Components/${{ env.PLUGIN_NAME }}.component
           cp -R "build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/AU/${{ env.PLUGIN_NAME }}.component" ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
           auval -v aumu ${{ env.AU_SUBTYPE }} ${{ env.AU_MANUFACTURER }}
+          "$PV" --strictness-level 10 --skip-gui-tests --validate "$HOME/Library/Audio/Plug-Ins/Components/${{ env.PLUGIN_NAME }}.component"
 
       - name: Package Windows installer (release tags)
         if: runner.os == 'Windows' && env.RELEASE_BUILD == 'true'
