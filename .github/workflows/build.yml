@@ -79,7 +79,7 @@ jobs:
       - name: pluginval + auval (macOS)
         if: runner.os == 'macOS'
         run: |
-          curl -fsSL https://github.com/Tracktion/pluginval/releases/download/v1.0.3/pluginval_macOS.zip -o pluginval.zip
+          curl -fsSL https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip -o pluginval.zip
           unzip -q pluginval.zip -d pluginval
           PV=pluginval/pluginval.app/Contents/MacOS/pluginval
           "$PV" --strictness-level 10 --skip-gui-tests --validate "build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/VST3/${{ env.PLUGIN_NAME }}.vst3"
