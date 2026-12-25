@@ -165,7 +165,15 @@ void SubForgeProcessor::applyStateTree (const juce::ValueTree& root)
     currentPreset = static_cast<int> (root.getProperty ("presetIndex", 0));
 
     if (const auto paramsTree = root.getChildWithName (apvts.state.getType()); paramsTree.isValid())
+    {
         apvts.replaceState (paramsTree);
+
+        // Bool parameters keep the raw value a host sends (e.g. 0.6), and replaceState skips the write when that
+        // already rounds to the saved value, so the host would still read 0.6 back. Snap them to exactly 0 or 1.
+        for (auto* p : getParameters())
+            if (p->isBoolean())
+                p->setValueNotifyingHost (p->getValue() >= 0.5f ? 1.0f : 0.0f);
+    }
 
     if (const auto modTree = root.getChildWithName ("ModMatrix"); modTree.isValid())
         engine.getModMatrix().fromValueTree (modTree);
