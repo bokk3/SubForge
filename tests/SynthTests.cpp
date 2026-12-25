@@ -139,3 +139,23 @@ TEST_CASE ("SubForgeProcessor state and user .sfpreset round-trip preserve ModMa
     REQUIRE (fileDst.getEngine().getFxOrder() == customOrder);
     tmpFile.deleteFile();
 }
+
+TEST_CASE ("Restoring state returns every parameter to its saved value after the host sends arbitrary values",
+           "[synth][state]")
+{
+    SubForgeProcessor proc;
+    juce::MemoryBlock saved;
+    proc.getStateInformation (saved);
+
+    for (const float hostValue : { 0.3f, 0.6f })
+    {
+        for (auto* p : proc.getParameters())
+        {
+            const auto original = p->getValue();
+            p->setValueNotifyingHost (hostValue);
+            proc.setStateInformation (saved.getData(), static_cast<int> (saved.getSize()));
+            INFO (p->getName (64) << " after host value " << hostValue);
+            CHECK (p->getValue() == Catch::Approx (original).margin (0.001f));
+        }
+    }
+}
