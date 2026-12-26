@@ -2,7 +2,7 @@
 
 All notable changes to **SubForge** are documented here.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-26
 
 ### Added — Serum 1 + Vital Full Feature Parity
 - **OSC C**: Third full 16-voice band-limited wavetable oscillator with 3D wireframe preview & `ADV` popover.

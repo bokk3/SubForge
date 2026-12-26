@@ -38,6 +38,7 @@ cp -R "${ARTEFACTS}/AU/${PRODUCT_NAME}.component" "${AU_ROOT}/Library/Audio/Plug
 cp -R "${ARTEFACTS}/VST3/${PRODUCT_NAME}.vst3" "${VST3_ROOT}/Library/Audio/Plug-Ins/VST3/"
 cp -R "${ARTEFACTS}/Standalone/${PRODUCT_NAME}.app" "${APP_ROOT}/Applications/"
 
+mkdir -p "${APP_ROOT}/Applications/${PRODUCT_NAME}.app/Contents/Resources"
 for doc in THIRD_PARTY_NOTICES.md CHANGELOG.md; do
   if [[ -f "${doc}" ]]; then
     cp "${doc}" "${APP_ROOT}/Applications/${PRODUCT_NAME}.app/Contents/Resources/"
