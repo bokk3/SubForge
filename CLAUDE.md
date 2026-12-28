@@ -57,6 +57,7 @@ pipx run "clang-format==21.1.8" --dry-run --Werror $(git ls-files 'source/*.cpp'
 - v0.2.0 is released, and the CI builds for it on `main` and the tag passed.
 - The macOS CI fix and the on/off state-restore fix are merged ([pull request 1](https://github.com/bokk3/SubForge/pull/1)) and included in v0.2.0.
 - No pull requests or issues were open, and no work was left unfinished.
-- Optional follow-up: `actions/checkout@v4`, `actions/upload-artifact@v4` and `seanmiddleditch/gha-setup-ninja@v6` target Node.js 20, which GitHub is phasing out.
+- Optional follow-up: `ilammy/msvc-dev-cmd@v1` (no newer release yet) and `actions/download-artifact@v4` (only used by the release job) still target Node.js 20, which GitHub is phasing out.
+- The v0.2.0 macOS installer is not signed or notarised: the Apple secrets were empty in that build.
 
 Update or remove this section when it goes out of date.
