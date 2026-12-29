@@ -65,6 +65,9 @@ private:
     juce::TextButton presetBtn { "Neuro Reese" };
     juce::TextButton nextPresetBtn { ">" };
     juce::TextButton randBtn { "RAND" };
+    juce::TextButton undoBtn { "UNDO" };
+    juce::TextButton redoBtn { "REDO" };
+    juce::TextButton abBtn { "A/B" };
 
     juce::TextButton tabSynthBtn { "SYNTH" };
     juce::TextButton tabFxBtn { "FX RACK" };

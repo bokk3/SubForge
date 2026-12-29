@@ -1048,7 +1048,8 @@ void resetToInit (juce::AudioProcessorValueTreeState& apvts, dsp::SynthEngine& e
     engine.setFxOrder (dsp::FxParams {}.order);
     const std::array<dsp::LfoShapePreset, dsp::kNumLfos> defaults {
         dsp::LfoShapePreset::wobble,    dsp::LfoShapePreset::sawDown, dsp::LfoShapePreset::pluck,
-        dsp::LfoShapePreset::neuroGate, dsp::LfoShapePreset::sine,    dsp::LfoShapePreset::stepBass
+        dsp::LfoShapePreset::neuroGate, dsp::LfoShapePreset::sine,    dsp::LfoShapePreset::stepBass,
+        dsp::LfoShapePreset::triangle,  dsp::LfoShapePreset::sawUp
     };
     for (int i = 0; i < dsp::kNumLfos; ++i)
         engine.setLfoShape (i, dsp::LfoShape::makePreset (defaults[static_cast<std::size_t> (i)]));

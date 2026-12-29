@@ -13,9 +13,97 @@ WavetableEditorView::WavetableEditorView (juce::AudioProcessorValueTreeState& ap
     targetBox.setSelectedId (1, juce::dontSendNotification);
     addAndMakeVisible (targetBox);
 
+    frameCountBox.addItemList ({ "64 Frames", "128 Frames", "256 Frames" }, 1);
+    frameCountBox.setSelectedId (1, juce::dontSendNotification);
+    frameCountBox.onChange = [this]
+    {
+        const int id = frameCountBox.getSelectedId();
+        const int n = id == 3 ? 256 : (id == 2 ? 128 : 64);
+        engine.getWavetableEditor().setNumFrames (n);
+        frameSlider.setRange (0.0, static_cast<double> (std::max (1, n - 1)), 1.0);
+        selectFrame (std::min (currentFrame, n - 1));
+        reportStatus ("Workspace resized to " + juce::String (n) + " frames", false);
+    };
+    addAndMakeVisible (frameCountBox);
+
+    importModeBox.addItemList (dsp::wavetableImportModeNames(), 1);
+    importModeBox.setSelectedId (1, juce::dontSendNotification);
+    importModeBox.setTooltip ("Serum .wav wavetable import mode");
+    addAndMakeVisible (importModeBox);
+
     loadBtn.onClick = [this] { loadFromOsc(); };
     sendBtn.onClick = [this] { (void)sendToOscillator(); };
+    importWavBtn.setTooltip ("Import .wav file into wavetable (up to 256 frames)");
+    importWavBtn.onClick = [this]
+    {
+        importChooser = std::make_unique<juce::FileChooser> ("Import Wavetable (.wav)", juce::File {}, "*.wav;*.aif");
+        importChooser->launchAsync (
+            juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [this] (const juce::FileChooser& fc)
+            {
+                const auto f = fc.getResult();
+                if (! f.existsAsFile())
+                    return;
+                const auto mode = static_cast<dsp::WavetableImportMode> (juce::jlimit (
+                    0, static_cast<int> (dsp::WavetableImportMode::count) - 1, importModeBox.getSelectedItemIndex()));
+                int idx = -1;
+                const auto res = engine.getWavetableBank().importWavFile (
+                    f, idx, mode, mode == dsp::WavetableImportMode::fixedFrameSize ? 512 : dsp::kTableSize);
+                if (res.wasOk() && idx >= 0)
+                {
+                    if (const auto wt = engine.getWavetableBank().getTable (idx))
+                    {
+                        engine.getWavetableEditor().loadFromWavetable (*wt);
+                        const int nf = engine.getWavetableEditor().getNumFrames();
+                        frameSlider.setRange (0.0, static_cast<double> (std::max (1, nf - 1)), 1.0);
+                        selectFrame (0);
+                        if (onTableListChanged)
+                            onTableListChanged();
+                        reportStatus ("Imported '" + wt->name + "' (" + juce::String (nf) + " frames)", false);
+                    }
+                }
+                else
+                {
+                    reportStatus (res.getErrorMessage(), true);
+                }
+            });
+    };
+    importPngBtn.setTooltip ("Import PNG/JPG image as spectral wavetable (Serum PNG import)");
+    importPngBtn.onClick = [this]
+    {
+        importChooser =
+            std::make_unique<juce::FileChooser> ("Import Image Wavetable", juce::File {}, "*.png;*.jpg;*.jpeg");
+        importChooser->launchAsync (
+            juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [this] (const juce::FileChooser& fc)
+            {
+                const auto f = fc.getResult();
+                if (! f.existsAsFile())
+                    return;
+                int idx = -1;
+                const auto res = engine.getWavetableBank().importImageFile (f, idx);
+                if (res.wasOk() && idx >= 0)
+                {
+                    if (const auto wt = engine.getWavetableBank().getTable (idx))
+                    {
+                        engine.getWavetableEditor().loadFromWavetable (*wt);
+                        const int nf = engine.getWavetableEditor().getNumFrames();
+                        frameSlider.setRange (0.0, static_cast<double> (std::max (1, nf - 1)), 1.0);
+                        selectFrame (0);
+                        if (onTableListChanged)
+                            onTableListChanged();
+                        reportStatus ("Imported image '" + wt->name + "' (" + juce::String (nf) + " frames)", false);
+                    }
+                }
+                else
+                {
+                    reportStatus (res.getErrorMessage(), true);
+                }
+            });
+    };
     addAndMakeVisible (loadBtn);
+    addAndMakeVisible (importWavBtn);
+    addAndMakeVisible (importPngBtn);
     addAndMakeVisible (sendBtn);
 
     frameSlider.setSliderStyle (juce::Slider::LinearHorizontal);
@@ -48,7 +136,10 @@ WavetableEditorView::WavetableEditorView (juce::AudioProcessorValueTreeState& ap
     applyAllBtn.onClick = [this]
     {
         const auto err = applyFormulaText (formulaEdit.getText(), true);
-        reportStatus (err.isEmpty() ? "Formula applied to all 64 frames" : "Formula error: " + err, err.isNotEmpty());
+        const int nf = engine.getWavetableEditor().getNumFrames();
+        reportStatus (err.isEmpty() ? "Formula applied to all " + juce::String (nf) + " frames"
+                                    : "Formula error: " + err,
+                      err.isNotEmpty());
     };
     applyFrameBtn.onClick = [this]
     {
@@ -65,6 +156,14 @@ WavetableEditorView::WavetableEditorView (juce::AudioProcessorValueTreeState& ap
     {
         ed.normalizeFrame (currentFrame);
         refreshHarmonics();
+        repaint();
+    };
+    normAllBtn.onClick = [this, &ed]
+    {
+        ed.normalizeAllFrames();
+        ed.removeDcAllFrames();
+        refreshHarmonics();
+        reportStatus ("Normalized & removed DC on all frames", false);
         repaint();
     };
     dcBtn.onClick = [this, &ed]
@@ -85,6 +184,21 @@ WavetableEditorView::WavetableEditorView (juce::AudioProcessorValueTreeState& ap
         refreshHarmonics();
         repaint();
     };
+    xfadeBtn.onClick = [this, &ed]
+    {
+        ed.crossfadeEdges (currentFrame);
+        ed.crossfadeFrames (3);
+        refreshHarmonics();
+        reportStatus ("Crossfaded edges & smoothed frames", false);
+        repaint();
+    };
+    zeroPhaseBtn.onClick = [this, &ed]
+    {
+        ed.zeroPhaseFrame (currentFrame);
+        refreshHarmonics();
+        reportStatus ("Zero-aligned harmonic phases on frame " + juce::String (currentFrame + 1), false);
+        repaint();
+    };
     morphLinBtn.onClick = [this, &ed]
     {
         ed.morphFrames (0, currentFrame, false);
@@ -97,7 +211,8 @@ WavetableEditorView::WavetableEditorView (juce::AudioProcessorValueTreeState& ap
         reportStatus ("Spectral morph frame 1 > " + juce::String (currentFrame + 1), false);
         repaint();
     };
-    for (auto* b : { &normalizeBtn, &dcBtn, &mirrorBtn, &reverseBtn, &morphLinBtn, &morphSpecBtn })
+    for (auto* b : { &normalizeBtn, &normAllBtn, &dcBtn, &mirrorBtn, &reverseBtn, &xfadeBtn, &zeroPhaseBtn,
+                     &morphLinBtn, &morphSpecBtn })
         addAndMakeVisible (*b);
 
     loadFromOsc();
@@ -132,14 +247,18 @@ void WavetableEditorView::loadFromOsc()
     if (const auto wt = engine.getWavetableBank().getTable (tableIdx))
     {
         engine.getWavetableEditor().loadFromWavetable (*wt);
-        reportStatus ("Loaded '" + wt->name + "' from " + prefix.replace ("osc", "OSC "), false);
+        const int nf = engine.getWavetableEditor().getNumFrames();
+        frameSlider.setRange (0.0, static_cast<double> (std::max (1, nf - 1)), 1.0);
+        frameCountBox.setSelectedId (nf >= 200 ? 3 : (nf >= 96 ? 2 : 1), juce::dontSendNotification);
+        reportStatus ("Loaded '" + wt->name + "' (" + juce::String (nf) + " frames)", false);
     }
     selectFrame (currentFrame);
 }
 
 void WavetableEditorView::selectFrame (int frame)
 {
-    currentFrame = juce::jlimit (0, dsp::kDefaultFrames - 1, frame);
+    const int maxIdx = std::max (0, engine.getWavetableEditor().getNumFrames() - 1);
+    currentFrame = juce::jlimit (0, maxIdx, frame);
     if (static_cast<int> (frameSlider.getValue()) != currentFrame)
         frameSlider.setValue (currentFrame, juce::dontSendNotification);
     refreshHarmonics();
@@ -183,37 +302,45 @@ void WavetableEditorView::resized()
     auto b = getLocalBounds().reduced (12, 10);
 
     auto top = b.removeFromTop (26);
-    targetBox.setBounds (top.removeFromLeft (84));
+    targetBox.setBounds (top.removeFromLeft (76));
+    top.removeFromLeft (5);
+    loadBtn.setBounds (top.removeFromLeft (84));
+    top.removeFromLeft (5);
+    frameCountBox.setBounds (top.removeFromLeft (98));
+    top.removeFromLeft (5);
+    importModeBox.setBounds (top.removeFromLeft (130));
+    top.removeFromLeft (4);
+    importWavBtn.setBounds (top.removeFromLeft (44));
+    top.removeFromLeft (3);
+    importPngBtn.setBounds (top.removeFromLeft (44));
     top.removeFromLeft (6);
-    loadBtn.setBounds (top.removeFromLeft (130));
-    top.removeFromLeft (6);
-    sendBtn.setBounds (top.removeFromRight (120));
-    top.removeFromRight (8);
-    frameSlider.setBounds (top.withTrimmedLeft (50));
+    sendBtn.setBounds (top.removeFromRight (112));
+    top.removeFromRight (6);
+    frameSlider.setBounds (top);
 
     b.removeFromTop (8);
     auto bottom = b.removeFromBottom (68);
     auto fRow = bottom.removeFromTop (28);
-    applyFrameBtn.setBounds (fRow.removeFromRight (168));
+    applyFrameBtn.setBounds (fRow.removeFromRight (136));
     fRow.removeFromRight (4);
-    applyAllBtn.setBounds (fRow.removeFromRight (178));
+    applyAllBtn.setBounds (fRow.removeFromRight (126));
     fRow.removeFromRight (6);
-    formulaPresetBox.setBounds (fRow.removeFromRight (190));
+    formulaPresetBox.setBounds (fRow.removeFromRight (170));
     fRow.removeFromRight (6);
     formulaEdit.setBounds (fRow);
 
     bottom.removeFromTop (6);
     auto tRow = bottom.removeFromTop (26);
-    const int tw = 96;
-    for (auto* btn : { &normalizeBtn, &dcBtn, &mirrorBtn, &reverseBtn })
+    const int tw = 78;
+    for (auto* btn : { &normalizeBtn, &normAllBtn, &dcBtn, &mirrorBtn, &reverseBtn, &xfadeBtn, &zeroPhaseBtn })
     {
         btn->setBounds (tRow.removeFromLeft (tw));
         tRow.removeFromLeft (4);
     }
-    tRow.removeFromLeft (10);
-    morphLinBtn.setBounds (tRow.removeFromLeft (170));
+    tRow.removeFromLeft (8);
+    morphLinBtn.setBounds (tRow.removeFromLeft (106));
     tRow.removeFromLeft (4);
-    morphSpecBtn.setBounds (tRow.removeFromLeft (176));
+    morphSpecBtn.setBounds (tRow.removeFromLeft (112));
 
     b.removeFromBottom (8);
     const int harmH = static_cast<int> (static_cast<float> (b.getHeight()) * 0.34f);
@@ -229,11 +356,8 @@ void WavetableEditorView::paint (juce::Graphics& g)
 {
     theme::drawCard (g, getLocalBounds().toFloat().reduced (2.0f), theme::radius, theme::cyan);
 
-    g.setFont (theme::monoFont (10.5f, true));
-    g.setColour (theme::textSecondary);
-    g.drawText ("FRAME", 12 + 84 + 6 + 130 + 6, 10, 48, 26, juce::Justification::centredLeft);
-
     auto& ed = engine.getWavetableEditor();
+    const int totalFrames = std::max (1, ed.getNumFrames());
     const auto& frame = ed.frame (currentFrame);
 
     // --- Waveform editor
@@ -275,7 +399,7 @@ void WavetableEditorView::paint (juce::Graphics& g)
 
         g.setFont (theme::monoFont (9.5f));
         g.setColour (theme::textSecondary.withAlpha (0.8f));
-        g.drawText ("DRAW WAVEFORM  |  frame " + juce::String (currentFrame + 1) + " / 64",
+        g.drawText ("DRAW WAVEFORM  |  frame " + juce::String (currentFrame + 1) + " / " + juce::String (totalFrames),
                     waveArea.toNearestInt().reduced (6, 3), juce::Justification::topLeft);
     }
 
@@ -288,7 +412,7 @@ void WavetableEditorView::paint (juce::Graphics& g)
         const float sliceH = previewArea.getHeight() * 0.50f;
         for (int s = slices - 1; s >= 0; --s)
         {
-            const int f = s * (dsp::kDefaultFrames - 1) / (slices - 1);
+            const int f = totalFrames > 1 ? (s * (totalFrames - 1) / (slices - 1)) : 0;
             const auto& fr = ed.frame (f);
             const float depth = static_cast<float> (s) / static_cast<float> (slices - 1);
             const float baseY = previewArea.getBottom() - 42.0f - depth * (previewArea.getHeight() - sliceH - 18.0f);
@@ -307,7 +431,7 @@ void WavetableEditorView::paint (juce::Graphics& g)
                 else
                     p.lineTo (x, y);
             }
-            const bool active = std::abs (f - currentFrame) <= (dsp::kDefaultFrames / slices) / 2 + 1;
+            const bool active = std::abs (f - currentFrame) <= std::max (1, (totalFrames / slices) / 2 + 1);
             g.setColour (active ? theme::lime : theme::cyan.withAlpha (0.18f + 0.35f * (1.0f - depth)));
             g.strokePath (p, juce::PathStrokeType (active ? 2.0f : 1.0f));
         }

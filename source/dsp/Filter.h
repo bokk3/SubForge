@@ -8,7 +8,7 @@
 
 namespace subforge::dsp
 {
-// 24 Serum 1 + Vital Multi-Mode Bass & Synth Filters!
+// 50 Serum 1 + Vital Multi-Mode Bass & Synth Filters! (Indices 0..23 preserved for preset compatibility.)
 enum class FilterType : std::uint8_t
 {
     lp6 = 0,
@@ -35,15 +35,46 @@ enum class FilterType : std::uint8_t
     formantVowel,
     vocalTalk,
     reverbFilter,
+    // --- Serum 1 Extended Analog, Multi-Mode & Misc Filter Library (24..49) ---
+    mgLow6,
+    mgLow12,
+    mgLow18,
+    mgLow24,
+    frenchLp,
+    germanLp,
+    lh12,
+    lh24,
+    lpBp12,
+    lpNotch12,
+    lpPeak12,
+    hpBp12,
+    hpNotch12,
+    hpPeak12,
+    bpNotch12,
+    bpPeak12,
+    allpass,
+    allpass4,
+    combL6,
+    combH6,
+    highNotch,
+    bandPeak,
+    sampleHold,
+    ringMod,
+    flangeL6,
+    phaser6,
     count
 };
 
 inline juce::StringArray filterTypeNames()
 {
-    return { "LP 6 dB",   "LP 12 dB", "LP 18 dB",   "LP 24 dB", "Dirty Ladder", "Acid 303",
-             "HP 6 dB",   "HP 12 dB", "HP 24 dB",   "BP 12 dB", "BP 24 dB",     "LP-BP-HP Blend",
-             "Peak Bell", "Notch",    "Dual Notch", "Comb +",   "Comb -",       "Flange +",
-             "Flange -",  "Phaser 4", "Phaser 8",   "Formant",  "Vocal Talk",   "Reverb Flt" };
+    return { "LP 6 dB",   "LP 12 dB",  "LP 18 dB",   "LP 24 dB",  "Dirty Ladder", "Acid 303",  "HP 6 dB",
+             "HP 12 dB",  "HP 24 dB",  "BP 12 dB",   "BP 24 dB",  "LP-BP-HP",     "Peak Bell", "Notch",
+             "Dual Ntch", "Comb +",    "Comb -",     "Flange +",  "Flange -",     "Phaser 4",  "Phaser 8",
+             "Formant",   "Vocal",     "Reverb Flt", "MG Low 6",  "MG Low 12",    "MG Low 18", "MG Low 24",
+             "French LP", "German LP", "LH 12",      "LH 24",     "LP+BP",        "LP+Notch",  "LP+Peak",
+             "HP+BP",     "HP+Notch",  "HP+Peak",    "BP+Notch",  "BP+Peak",      "Allpass",   "Allpass 4",
+             "Comb L6+",  "Comb H6-",  "High Notch", "Band Peak", "Sample&Hold",  "Ring Mod",  "Flange L6",
+             "Phaser 6" };
 }
 
 struct FilterParams
@@ -92,6 +123,10 @@ private:
     std::array<SvfStage, 2> stage3 {};
     std::array<SvfStage, 2> stage4 {};
     std::array<float, 2> onePoleState { 0.0f, 0.0f };
+    std::array<float, 2> onePoleState2 { 0.0f, 0.0f };
+    std::array<float, 2> shPhase { 0.0f, 0.0f };
+    std::array<float, 2> shHold { 0.0f, 0.0f };
+    std::array<float, 2> rmPhase { 0.0f, 0.0f };
     std::vector<float> combBuf; // pre-allocated 2 * kCombBufSize in constructor
     std::array<int, 2> combWrite { 0, 0 };
     std::array<float, 2> combDamp { 0.0f, 0.0f };

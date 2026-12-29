@@ -72,22 +72,33 @@ public:
         specModeAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
             apvts, prefix + "_specMode", specModeBox);
 
-        advBtn.setTooltip ("Advanced: blend, width, unison power/stack, phase, pitch, pan");
+        advBtn.setTooltip (
+            "Advanced: unison mode/range/WT/warp spread, blend, width, power, stack, phase, pitch, pan, resample");
         advBtn.onClick = [this]
         {
-            ParamPanel::showAt (advBtn, std::make_unique<ParamPanel> (
-                                            state, title + " Advanced",
-                                            std::vector<ParamPanel::Item> {
-                                                { prefix + "_blend", "Unison Blend", ParamPanel::Kind::slider },
-                                                { prefix + "_width", "Unison Width", ParamPanel::Kind::slider },
-                                                { prefix + "_power", "Unison Power", ParamPanel::Kind::slider },
-                                                { prefix + "_stack", "Unison Stack", ParamPanel::Kind::combo },
-                                                { prefix + "_phase", "Start Phase", ParamPanel::Kind::slider },
-                                                { prefix + "_phaseRand", "Phase Random", ParamPanel::Kind::slider },
-                                                { prefix + "_stereoPhase", "Stereo Phase", ParamPanel::Kind::slider },
-                                                { prefix + "_semi", "Semitones", ParamPanel::Kind::slider },
-                                                { prefix + "_fine", "Fine (cents)", ParamPanel::Kind::slider },
-                                                { prefix + "_pan", "Pan", ParamPanel::Kind::slider } }));
+            ParamPanel::showAt (advBtn,
+                                std::make_unique<ParamPanel> (
+                                    state, title + " Advanced & Global Unison",
+                                    std::vector<ParamPanel::Item> {
+                                        { prefix + "_unisonMode", "Unison Mode", ParamPanel::Kind::combo },
+                                        { prefix + "_unisonRange", "Unison Range", ParamPanel::Kind::slider },
+                                        { prefix + "_unisonWt", "Unison WT Sprd", ParamPanel::Kind::slider },
+                                        { prefix + "_unisonWarp", "Unison Warp Sprd", ParamPanel::Kind::slider },
+                                        { prefix + "_blend", "Unison Blend", ParamPanel::Kind::slider },
+                                        { prefix + "_width", "Unison Width", ParamPanel::Kind::slider },
+                                        { prefix + "_power", "Unison Power", ParamPanel::Kind::slider },
+                                        { prefix + "_stack", "Unison Stack", ParamPanel::Kind::combo },
+                                        { prefix + "_phase", "Start Phase", ParamPanel::Kind::slider },
+                                        { prefix + "_phaseRand", "Phase Random", ParamPanel::Kind::slider },
+                                        { prefix + "_stereoPhase", "Stereo Phase", ParamPanel::Kind::slider },
+                                        { prefix + "_semi", "Semitones", ParamPanel::Kind::slider },
+                                        { prefix + "_fine", "Fine (cents)", ParamPanel::Kind::slider },
+                                        { prefix + "_pan", "Pan", ParamPanel::Kind::slider },
+                                        { "Resample Synth -> " + title, "Resample", ParamPanel::Kind::action, [this]
+                                          {
+                                              if (onResampleRequested)
+                                                  onResampleRequested();
+                                          } } }));
         };
         addAndMakeVisible (advBtn);
 
@@ -166,6 +177,8 @@ public:
         populateTableMenu();
         syncDropdowns();
     }
+
+    std::function<void()> onResampleRequested;
 
     void refreshTelemetry()
     {
@@ -324,6 +337,8 @@ public:
                                     state, "Sampler / Noise Advanced",
                                     std::vector<ParamPanel::Item> {
                                         { "noise_pitch", "Pitch (semitones)", ParamPanel::Kind::slider },
+                                        { "noise_phase", "Start Phase", ParamPanel::Kind::slider },
+                                        { "noise_pan", "Pan", ParamPanel::Kind::slider },
                                         { "noise_keytrack", "Keytrack", ParamPanel::Kind::toggle },
                                         { "noise_oneShot", "One-Shot (no loop)", ParamPanel::Kind::toggle } }));
         };
@@ -507,10 +522,34 @@ SubForgeEditor::SubForgeEditor (SubForgeProcessor& proc)
         procRef.randomizePatch();
         onPatchChanged();
     };
+    undoBtn.setTooltip ("Undo last patch snapshot");
+    undoBtn.onClick = [this]
+    {
+        if (procRef.undo())
+            onPatchChanged();
+    };
+    redoBtn.setTooltip ("Redo patch snapshot");
+    redoBtn.onClick = [this]
+    {
+        if (procRef.redo())
+            onPatchChanged();
+    };
+    abBtn.setTooltip ("Toggle A/B comparison slot (Alt-click to copy active slot to other)");
+    abBtn.onClick = [this]
+    {
+        if (juce::ModifierKeys::currentModifiers.isAltDown())
+            procRef.copyActiveToOtherAB();
+        else
+            procRef.toggleAB();
+        onPatchChanged();
+    };
     addAndMakeVisible (prevPresetBtn);
     addAndMakeVisible (presetBtn);
     addAndMakeVisible (nextPresetBtn);
     addAndMakeVisible (randBtn);
+    addAndMakeVisible (undoBtn);
+    addAndMakeVisible (redoBtn);
+    addAndMakeVisible (abBtn);
 
     // Header view tabs
     tabSynthBtn.onClick = [this] { setActiveTab (ActiveTab::synth); };
@@ -524,16 +563,47 @@ SubForgeEditor::SubForgeEditor (SubForgeProcessor& proc)
     addAndMakeVisible (tabWtBtn);
     addAndMakeVisible (tabLabBtn);
 
-    settingsBtn.setTooltip ("Global settings: polyphony, oversampling, always-glide, pitch-bend range");
+    settingsBtn.setTooltip (
+        "Global settings: polyphony, oversampling, always-glide, pitch-bend, microtuning (.scl/.tun)");
     settingsBtn.onClick = [this]
     {
-        ParamPanel::showAt (settingsBtn, std::make_unique<ParamPanel> (
-                                             procRef.getParametersState(), "SubForge Settings",
-                                             std::vector<ParamPanel::Item> {
-                                                 { "voice_max", "Polyphony", ParamPanel::Kind::slider },
-                                                 { "quality_os", "Oversampling", ParamPanel::Kind::combo },
-                                                 { "voice_alwaysGlide", "Always Glide", ParamPanel::Kind::toggle },
-                                                 { "voice_bend", "Pitch Bend Range", ParamPanel::Kind::slider } }));
+        ParamPanel::showAt (
+            settingsBtn,
+            std::make_unique<ParamPanel> (
+                procRef.getParametersState(), "SubForge Global (" + procRef.getEngine().getTuningName() + ")",
+                std::vector<ParamPanel::Item> {
+                    { "voice_max", "Polyphony", ParamPanel::Kind::slider },
+                    { "quality_os", "Oversampling", ParamPanel::Kind::combo },
+                    { "voice_alwaysGlide", "Always Glide", ParamPanel::Kind::toggle },
+                    { "voice_bend", "Pitch Bend Range", ParamPanel::Kind::slider },
+                    { "Load .scl / .tun...", "Microtuning", ParamPanel::Kind::action,
+                      [this]
+                      {
+                          presetChooser = std::make_unique<juce::FileChooser> (
+                              "Load Microtuning (.scl / .tun)",
+                              juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.scl;*.tun");
+                          presetChooser->launchAsync (juce::FileBrowserComponent::openMode |
+                                                          juce::FileBrowserComponent::canSelectFiles,
+                                                      [this] (const juce::FileChooser& fc)
+                                                      {
+                                                          const auto f = fc.getResult();
+                                                          if (! f.existsAsFile())
+                                                              return;
+                                                          if (f.hasFileExtension (".scl"))
+                                                              (void)procRef.getEngine().loadScalaFile (f);
+                                                          else
+                                                              (void)procRef.getEngine().loadTunFile (f);
+                                                          repaint();
+                                                      });
+                      } },
+                    { "Reset 12-TET", "Tuning Reset", ParamPanel::Kind::action,
+                      [this]
+                      {
+                          procRef.getEngine().resetTuningTo12Tet();
+                          repaint();
+                      } },
+                    { "Copy A -> B", "A/B Compare", ParamPanel::Kind::action,
+                      [this] { procRef.copyActiveToOtherAB(); } } }));
     };
     addAndMakeVisible (settingsBtn);
 
@@ -552,6 +622,22 @@ SubForgeEditor::SubForgeEditor (SubForgeProcessor& proc)
     oscAPanel = std::make_unique<OscPanel> (apvts, engine, "oscA", "OSC A", theme::cyan);
     oscBPanel = std::make_unique<OscPanel> (apvts, engine, "oscB", "OSC B", theme::violet);
     oscCPanel = std::make_unique<OscPanel> (apvts, engine, "oscC", "OSC C", theme::amber);
+    auto bindResample = [this] (OscPanel& panel, int oscIdx)
+    {
+        panel.onResampleRequested = [this, oscIdx]
+        {
+            if (procRef.resampleToOsc (oscIdx) >= 0)
+            {
+                oscAPanel->rebuildTableMenu();
+                oscBPanel->rebuildTableMenu();
+                oscCPanel->rebuildTableMenu();
+                onPatchChanged();
+            }
+        };
+    };
+    bindResample (*oscAPanel, 0);
+    bindResample (*oscBPanel, 1);
+    bindResample (*oscCPanel, 2);
     subNoisePanel = std::make_unique<SubNoisePanel> (apvts, engine, mod);
     miniAnalyzer = std::make_unique<ScopeSpectrum> (engine);
     filterView = std::make_unique<FilterView> (apvts, mod);
@@ -673,6 +759,10 @@ void SubForgeEditor::setActiveTab (ActiveTab tab)
 void SubForgeEditor::updatePresetDisplay()
 {
     presetBtn.setButtonText (procRef.getCurrentPresetName());
+    abBtn.setButtonText (procRef.getActiveABSlot() == 0 ? "A" : "B");
+    abBtn.setToggleState (procRef.getActiveABSlot() == 1, juce::dontSendNotification);
+    undoBtn.setEnabled (procRef.canUndo());
+    redoBtn.setEnabled (procRef.canRedo());
 }
 
 void SubForgeEditor::onPatchChanged()
@@ -828,15 +918,21 @@ void SubForgeEditor::resized()
     auto hIn = hdr.reduced (12, 8);
     hIn.removeFromLeft (150); // SubForge logo
 
-    // Preset bar
-    prevPresetBtn.setBounds (hIn.removeFromLeft (24).reduced (0, 6));
+    // Preset bar + Undo/Redo/AB
+    prevPresetBtn.setBounds (hIn.removeFromLeft (22).reduced (0, 6));
     hIn.removeFromLeft (2);
-    presetBtn.setBounds (hIn.removeFromLeft (170).reduced (0, 6));
+    presetBtn.setBounds (hIn.removeFromLeft (148).reduced (0, 6));
     hIn.removeFromLeft (2);
-    nextPresetBtn.setBounds (hIn.removeFromLeft (24).reduced (0, 6));
-    hIn.removeFromLeft (5);
-    randBtn.setBounds (hIn.removeFromLeft (52).reduced (0, 6));
-    hIn.removeFromLeft (14);
+    nextPresetBtn.setBounds (hIn.removeFromLeft (22).reduced (0, 6));
+    hIn.removeFromLeft (4);
+    randBtn.setBounds (hIn.removeFromLeft (46).reduced (0, 6));
+    hIn.removeFromLeft (4);
+    undoBtn.setBounds (hIn.removeFromLeft (42).reduced (0, 6));
+    hIn.removeFromLeft (2);
+    redoBtn.setBounds (hIn.removeFromLeft (42).reduced (0, 6));
+    hIn.removeFromLeft (2);
+    abBtn.setBounds (hIn.removeFromLeft (28).reduced (0, 6));
+    hIn.removeFromLeft (8);
 
     // Right side: Peak meter + Master + Glide + Mono/Legato
     peakMeterRect = hIn.removeFromRight (52).reduced (0, 7).toFloat();
@@ -998,13 +1094,18 @@ void SubForgeEditor::paint (juce::Graphics& g)
     sb.removeFromLeft (64); // KEYS button
 
     const auto& engine = procRef.getEngine();
+    const int maxV = procRef.getParametersState().getRawParameterValue ("voice_max") != nullptr
+                         ? juce::roundToInt (procRef.getParametersState().getRawParameterValue ("voice_max")->load())
+                         : 16;
+    const auto tuningStr = engine.getTuningName();
     const auto stats =
-        "VOICES " + juce::String (engine.getActiveVoiceCount()) + "/16   |   CPU " +
+        "VOICES " + juce::String (engine.getActiveVoiceCount()) + "/" + juce::String (maxV) + "   |   CPU " +
         juce::String (procRef.getCpuLoad() * 100.0f, 1) + "%   |   " +
-        juce::String (juce::roundToInt (procRef.getSampleRate() > 0.0 ? procRef.getSampleRate() : 48000.0)) + " Hz";
+        juce::String (juce::roundToInt (procRef.getSampleRate() > 0.0 ? procRef.getSampleRate() : 48000.0)) + " Hz" +
+        (tuningStr != "12-TET" ? ("   |   TUN: " + tuningStr) : "");
     g.setFont (theme::monoFont (10.5f));
     g.setColour (theme::textSecondary);
-    g.drawText (stats, sb.removeFromLeft (310), juce::Justification::centredLeft);
+    g.drawText (stats, sb.removeFromLeft (380), juce::Justification::centredLeft);
 
     // Version badge pill on bottom-right
     const auto verText = juce::String ("v") + build::versionFull;

@@ -56,19 +56,27 @@ private:
     std::array<float, dsp::kNumHarmonics> phases {};
 
     juce::ComboBox targetBox;
-    juce::TextButton loadBtn { "LOAD FROM OSC" };
+    juce::ComboBox frameCountBox;
+    juce::ComboBox importModeBox;
+    juce::TextButton loadBtn { "LOAD OSC" };
+    juce::TextButton importWavBtn { "WAV" };
+    juce::TextButton importPngBtn { "PNG" };
     juce::TextButton sendBtn { "SEND TO OSC" };
     juce::Slider frameSlider;
     juce::TextEditor formulaEdit;
     juce::ComboBox formulaPresetBox;
-    juce::TextButton applyAllBtn { "FORMULA > ALL FRAMES" };
-    juce::TextButton applyFrameBtn { "FORMULA > THIS FRAME" };
-    juce::TextButton normalizeBtn { "NORMALIZE" };
-    juce::TextButton dcBtn { "REMOVE DC" };
+    juce::TextButton applyAllBtn { "FORMULA > ALL" };
+    juce::TextButton applyFrameBtn { "FORMULA > FRAME" };
+    juce::TextButton normalizeBtn { "NORM" };
+    juce::TextButton normAllBtn { "NORM ALL" };
+    juce::TextButton dcBtn { "RM DC" };
     juce::TextButton mirrorBtn { "MIRROR" };
     juce::TextButton reverseBtn { "REVERSE" };
-    juce::TextButton morphLinBtn { "MORPH 0>FRAME (LIN)" };
-    juce::TextButton morphSpecBtn { "MORPH 0>FRAME (SPEC)" };
+    juce::TextButton xfadeBtn { "X-FADE" };
+    juce::TextButton zeroPhaseBtn { "ZERO PH" };
+    juce::TextButton morphLinBtn { "MORPH LIN" };
+    juce::TextButton morphSpecBtn { "MORPH SPEC" };
+    std::unique_ptr<juce::FileChooser> importChooser;
     juce::String statusText;
     bool statusIsError = false;
 

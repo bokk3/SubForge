@@ -6,6 +6,8 @@
 #include "dsp/WavetableBank.h"
 #include "dsp/WavetableEditor.h"
 
+#include <juce_graphics/juce_graphics.h>
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -126,11 +128,11 @@ TEST_CASE ("WavetableEditorEngine formula parser, harmonic FFT, and morphing bui
         REQUIRE (std::isfinite (built->sampleMorphed (0, 0.5f, static_cast<float> (i) / 64.0f)));
 }
 
-TEST_CASE ("BassFilter all 24 filter modes are stable and report finite responseDb", "[dsp][filter]")
+TEST_CASE ("BassFilter all 50 filter modes are stable and report finite responseDb", "[dsp][filter]")
 {
     BassFilter filter;
     filter.prepare (48000.0);
-    REQUIRE (static_cast<int> (FilterType::count) == 24);
+    REQUIRE (static_cast<int> (FilterType::count) == 50);
 
     for (int t = 0; t < static_cast<int> (FilterType::count); ++t)
     {
@@ -267,7 +269,7 @@ TEST_CASE ("ModMatrix 64-slot aux source, remap curve, and ValueTree round-trip"
     REQUIRE (offsets2[static_cast<std::size_t> (ModDest::filter1Cutoff)] == Catch::Approx (0.2f).margin (0.001f));
 }
 
-TEST_CASE ("BassFxRack 9-slot reorderable chain and Mono Maker work cleanly", "[dsp][fx]")
+TEST_CASE ("BassFxRack 10-slot reorderable chain and Mono Maker work cleanly", "[dsp][fx]")
 {
     BassFxRack rack;
     rack.prepare (48000.0);
@@ -307,15 +309,27 @@ TEST_CASE ("BassFxRack 9-slot reorderable chain and Mono Maker work cleanly", "[
     const float rmsSide = std::sqrt (sideEnergy / 2048.0f);
     REQUIRE (rmsSide < 0.08f);
 
-    // 2. Verify all 9 slots enabled in a custom reversed order produce finite audio
+    // 2. Verify all 10 slots enabled in a custom reversed order produce finite audio
     rack.reset();
     p.distOn = true;
+    p.distFilterQ = 0.6f;
     p.ottOn = true;
+    p.compMultiband = false; // also exercise single-band studio compressor!
+    p.compThresholdDb = -18.0f;
+    p.compRatio = 6.0f;
+    p.compGainDb = 4.0f;
     p.chorusOn = true;
+    p.trueChorusOn = true;
+    p.trueChorusMix = 0.55f;
     p.flangerOn = true;
     p.phaserOn = true;
     p.delayOn = true;
     p.reverbOn = true;
+    p.reverbHall = true;
+    p.reverbSpin = 0.6f;
+    p.reverbSpinDepth = 0.5f;
+    p.eqLowMode = EqBandMode::cut;
+    p.eqHighMode = EqBandMode::peak;
     p.fxFilter.enabled = true;
     p.limiterOn = true;
     std::reverse (p.order.begin(), p.order.end());
@@ -331,4 +345,122 @@ TEST_CASE ("BassFxRack 9-slot reorderable chain and Mono Maker work cleanly", "[
         fxEnergy += l * l + r * r;
     }
     REQUIRE (fxEnergy > 0.01f);
+}
+
+TEST_CASE ("Serum 1 parity: 256-frame wavetables, global unison modes, 13 noise types, and LFO loop/file",
+           "[dsp][serum1]")
+{
+    // 256-frame wavetable editor + transforms
+    WavetableEditorEngine ed;
+    ed.setNumFrames (256);
+    REQUIRE (ed.getNumFrames() == 256);
+    REQUIRE (ed.applyFormula ("tanh((1 + 2*z) * sin(pi*x)) + 0.1*rand(q)", true).isEmpty());
+    ed.crossfadeEdges (0);
+    ed.crossfadeFrames (3);
+    ed.zeroPhaseFrame (128);
+    ed.normalizeAllFrames();
+    ed.removeDcAllFrames();
+    const auto wt256 = ed.buildWavetable ("Serum 256");
+    REQUIRE (wt256 != nullptr);
+    REQUIRE (wt256->numFrames == 256);
+
+    // Serum PNG image-to-wavetable import
+    {
+        juce::Image img (juce::Image::RGB, 32, 16, true);
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 32; ++x)
+                img.setPixelAt (x, y,
+                                juce::Colour::fromHSV (static_cast<float> (x) / 32.0f, 0.8f,
+                                                       1.0f - static_cast<float> (y) / 20.0f, 1.0f));
+        const auto tmpPng =
+            juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("subforge_test_wt.png");
+        {
+            juce::FileOutputStream os (tmpPng);
+            juce::PNGImageFormat fmt;
+            REQUIRE (fmt.writeImageToStream (img, os));
+        }
+        WavetableBank bank;
+        int imgIdx = -1;
+        REQUIRE (bank.importImageFile (tmpPng, imgIdx).wasOk());
+        REQUIRE (imgIdx >= 24);
+        const auto imgWt = bank.getTable (imgIdx);
+        REQUIRE (imgWt != nullptr);
+        REQUIRE (imgWt->numFrames == 16);
+        tmpPng.deleteFile();
+    }
+
+    // Global Unison modes + WT/Warp spread
+    WavetableOscillator osc;
+    osc.prepare (48000.0);
+    for (int um = 0; um < static_cast<int> (UnisonMode::count); ++um)
+    {
+        OscParams op;
+        op.enabled = true;
+        op.unisonVoices = 7;
+        op.unisonDetune = 0.4f;
+        op.unisonRange = 7.0f;
+        op.unisonMode = static_cast<UnisonMode> (um);
+        op.unisonWtSpread = 0.6f;
+        op.unisonWarpSpread = 0.4f;
+        op.warpMode = WarpMode::bendPlusMinus;
+        op.warpAmount = 0.35f;
+        op.wtPos = 0.5f;
+        std::uint32_t rng = 42u + static_cast<std::uint32_t> (um);
+        osc.reset (0.0f, 0.25f, rng);
+        float energy = 0.0f;
+        for (int i = 0; i < 256; ++i)
+        {
+            float l = 0.0f, r = 0.0f, c = 0.0f;
+            osc.processSample (*wt256, op, 110.0f, 0.0f, 0.0f, l, r, c);
+            REQUIRE (std::isfinite (l));
+            REQUIRE (std::isfinite (r));
+            energy += l * l + r * r;
+        }
+        REQUIRE (energy > 0.005f);
+    }
+
+    // All 13 Noise types including extended Serum-style bank
+    NoiseOscillator noise;
+    noise.prepare (48000.0);
+    for (int nt = 0; nt < static_cast<int> (NoiseType::count); ++nt)
+    {
+        if (static_cast<NoiseType> (nt) == NoiseType::userSample)
+            continue;
+        noise.trigger (0.1f, nullptr);
+        float e = 0.0f;
+        for (int i = 0; i < 256; ++i)
+        {
+            float l = 0.0f, r = 0.0f;
+            noise.processSample (static_cast<NoiseType> (nt), 0.6f, 0.0f, true, false, 60.0f, nullptr, l, r, 0.25f);
+            REQUIRE (std::isfinite (l));
+            REQUIRE (std::isfinite (r));
+            e += l * l + r * r;
+        }
+        REQUIRE (e > 1.0e-5f);
+    }
+
+    // LFO Loop Hold mode + .sflfo save/load
+    LfoShape sh = LfoShape::makePreset (LfoShapePreset::neuroGate);
+    sh.loopNode = 2;
+    const auto tmpLfo = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("subforge_test.sflfo");
+    REQUIRE (sh.saveToFile (tmpLfo));
+    LfoShape loaded;
+    REQUIRE (LfoShape::loadFromFile (tmpLfo, loaded));
+    REQUIRE (loaded.numNodes == sh.numNodes);
+    REQUIRE (loaded.loopNode == 2);
+    tmpLfo.deleteFile();
+
+    DrawableLfo lfo;
+    lfo.prepare (48000.0);
+    LfoParams lp;
+    lp.mode = LfoMode::loopHold;
+    lp.sync = LfoSyncRate::freeHz;
+    lp.rateHz = 8.0f;
+    lfo.trigger (0.0f);
+    for (int i = 0; i < 12000; ++i)
+    {
+        const float v = lfo.processSample (lp, loaded, 140.0);
+        REQUIRE (std::isfinite (v));
+    }
+    REQUIRE (lfo.getPhase() >= loaded.nodes[2].x - 0.01f);
 }

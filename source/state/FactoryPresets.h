@@ -16,7 +16,8 @@ struct BassPreset
     std::vector<dsp::ModSlot> mods;
     std::array<dsp::LfoShapePreset, dsp::kNumLfos> lfoShapes {
         dsp::LfoShapePreset::wobble,    dsp::LfoShapePreset::sawDown, dsp::LfoShapePreset::pluck,
-        dsp::LfoShapePreset::neuroGate, dsp::LfoShapePreset::sine,    dsp::LfoShapePreset::stepBass
+        dsp::LfoShapePreset::neuroGate, dsp::LfoShapePreset::sine,    dsp::LfoShapePreset::stepBass,
+        dsp::LfoShapePreset::triangle,  dsp::LfoShapePreset::sawUp
     };
 };
 

@@ -159,3 +159,88 @@ TEST_CASE ("Restoring state returns every parameter to its saved value after the
         }
     }
 }
+
+TEST_CASE ("Serum 1 workflow parity: Undo/Redo, A/B Compare, Macro Rename, Microtuning, and Resample to OSC",
+           "[synth][serum1]")
+{
+    SubForgeProcessor proc;
+    proc.prepareToPlay (48000.0, 512);
+
+    // 1. Undo / Redo across presets
+    const auto firstName = proc.getCurrentPresetName();
+    proc.loadFactoryPreset (3);
+    const auto secondName = proc.getCurrentPresetName();
+    REQUIRE (secondName != firstName);
+    REQUIRE (proc.canUndo());
+    REQUIRE (proc.undo());
+    REQUIRE (proc.getCurrentPresetName() == firstName);
+    REQUIRE (proc.canRedo());
+    REQUIRE (proc.redo());
+    REQUIRE (proc.getCurrentPresetName() == secondName);
+
+    // 2. A/B Compare
+    proc.copyActiveToOtherAB();
+    proc.loadFactoryPreset (5);
+    const auto aName = proc.getCurrentPresetName();
+    proc.toggleAB();
+    REQUIRE (proc.getActiveABSlot() == 1);
+    REQUIRE (proc.getCurrentPresetName() == secondName);
+    proc.toggleAB();
+    REQUIRE (proc.getActiveABSlot() == 0);
+    REQUIRE (proc.getCurrentPresetName() == aName);
+
+    // 3. Macro rename persistence across state save/restore
+    proc.setMacroName (0, "GROWL");
+    proc.setMacroName (1, "SCREAM");
+    juce::MemoryBlock state;
+    proc.getStateInformation (state);
+    SubForgeProcessor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    REQUIRE (restored.getMacroName (0) == "GROWL");
+    REQUIRE (restored.getMacroName (1) == "SCREAM");
+
+    // 4. Microtuning (.scl Scala 19-TET & .tun AnaMark)
+    const juce::String scl19 = "! 19-tet.scl\n19-tone equal temperament\n 19\n!\n"
+                               " 63.158\n 126.316\n 189.474\n 252.632\n 315.789\n"
+                               " 378.947\n 442.105\n 505.263\n 568.421\n 631.579\n"
+                               " 694.737\n 757.895\n 821.053\n 884.211\n 947.368\n"
+                               " 1010.526\n 1073.684\n 1136.842\n 2/1\n";
+    REQUIRE (proc.getEngine().loadScalaText (scl19, "19-TET"));
+    REQUIRE (proc.getEngine().getTuningName() == "19-TET");
+    // 19 notes above C4 (60) must be one octave above C4 (2 * 261.6256 Hz)
+    REQUIRE (proc.getEngine().noteToHz (79.0f) ==
+             Catch::Approx (proc.getEngine().noteToHz (60.0f) * 2.0f).margin (0.5f));
+    proc.getEngine().resetTuningTo12Tet();
+    REQUIRE (proc.getEngine().getTuningName() == "12-TET");
+    REQUIRE (proc.getEngine().noteToHz (69.0f) == Catch::Approx (440.0f).margin (0.05f));
+
+    // AnaMark .tun parsing check
+    juce::String tunText = "[Tuning]\n";
+    for (int n = 0; n < 128; ++n)
+        tunText += "note " + juce::String (n) + "=" + juce::String (n * 100.0 + 50.0, 2) + "\n";
+    REQUIRE (proc.getEngine().loadTunText (tunText, "Quartertone Shift"));
+    REQUIRE (proc.getEngine().getTuningName() == "Quartertone Shift");
+    REQUIRE (proc.getEngine().noteToHz (69.0f) > 450.0f);
+    proc.getEngine().resetTuningTo12Tet();
+
+    // 8 LFOs + Note-On Alt + MPE Slide CC74 modulation routing
+    proc.getEngine().getModMatrix().addOrUpdateConnection (dsp::ModSource::lfo8, dsp::ModDest::trueChorusMix, 0.5f);
+    proc.getEngine().getModMatrix().addOrUpdateConnection (dsp::ModSource::noteOnAlt, dsp::ModDest::oscAPan, 0.4f);
+    proc.getEngine().getModMatrix().addOrUpdateConnection (dsp::ModSource::mpeSlide, dsp::ModDest::filter1Cutoff, 0.3f);
+    {
+        juce::AudioBuffer<float> buf (2, 256);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::controllerEvent (1, 74, 100), 0);
+        midi.addEvent (juce::MidiMessage::noteOn (1, 48, 0.9f), 0);
+        proc.processBlock (buf, midi);
+        REQUIRE (proc.getEngine().getModMatrix().getSourceLevel (dsp::ModSource::mpeSlide) > 0.7f);
+    }
+
+    // 5. Resample Synth Output to OSC B wavetable
+    const int newTableIdx = proc.resampleToOsc (1, 48, 64);
+    REQUIRE (newTableIdx >= 24);
+    const auto resampledWt = proc.getEngine().getWavetableBank().getTable (newTableIdx);
+    REQUIRE (resampledWt != nullptr);
+    REQUIRE (resampledWt->numFrames == 64);
+    REQUIRE (renderNoteRms (proc, 48, 6, 512) > 0.002f);
+}

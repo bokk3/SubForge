@@ -207,7 +207,7 @@ ModMatrixView::ModMatrixView (juce::AudioProcessorValueTreeState& apvts, dsp::Mo
         const char* label;
         juce::Colour col;
     };
-    const std::array<BadgeSpec, 21> specs { { { dsp::ModSource::env1, "ENV 1", theme::cyan },
+    const std::array<BadgeSpec, 25> specs { { { dsp::ModSource::env1, "ENV 1", theme::cyan },
                                               { dsp::ModSource::env2, "ENV 2", theme::lime },
                                               { dsp::ModSource::env3, "ENV 3", theme::violet },
                                               { dsp::ModSource::lfo1, "LFO 1", theme::lime },
@@ -216,6 +216,8 @@ ModMatrixView::ModMatrixView (juce::AudioProcessorValueTreeState& apvts, dsp::Mo
                                               { dsp::ModSource::lfo4, "LFO 4", theme::amber },
                                               { dsp::ModSource::lfo5, "LFO 5", theme::coral },
                                               { dsp::ModSource::lfo6, "LFO 6", theme::cyanBright },
+                                              { dsp::ModSource::lfo7, "LFO 7", theme::lime },
+                                              { dsp::ModSource::lfo8, "LFO 8", theme::violet },
                                               { dsp::ModSource::random1, "RAND 1", theme::amber },
                                               { dsp::ModSource::random2, "RAND 2", theme::coral },
                                               { dsp::ModSource::macro1, "MACRO 1", theme::cyan },
@@ -227,7 +229,9 @@ ModMatrixView::ModMatrixView (juce::AudioProcessorValueTreeState& apvts, dsp::Mo
                                               { dsp::ModSource::aftertouch, "AFTERTCH", theme::lime },
                                               { dsp::ModSource::pitchBend, "PITCH BND", theme::violet },
                                               { dsp::ModSource::keytrack, "KEYTRACK", theme::violet },
-                                              { dsp::ModSource::chaos, "NOTE RAND", theme::coral } } };
+                                              { dsp::ModSource::chaos, "NOTE RAND", theme::coral },
+                                              { dsp::ModSource::noteOnAlt, "NOTE ALT", theme::amber },
+                                              { dsp::ModSource::mpeSlide, "MPE SLIDE", theme::cyanBright } } };
 
     for (const auto& sp : specs)
     {
@@ -306,10 +310,11 @@ void ModMatrixView::resized()
     rightCard = right.withTrimmedBottom (randH + 8).toFloat();
     randomCard = right.removeFromBottom (randH).toFloat();
 
-    auto dock = rightCard.toNearestInt().reduced (10, 10);
-    dock.removeFromTop (28);
-    constexpr int badgeH = 26;
-    constexpr int gap = 6;
+    auto dock = rightCard.toNearestInt().reduced (10, 8);
+    dock.removeFromTop (24);
+    constexpr int gap = 4;
+    const int numRows = (static_cast<int> (sourceBadges.size()) + 1) / 2;
+    const int badgeH = std::max (18, std::min (24, (dock.getHeight() - gap * (numRows - 1)) / std::max (1, numRows)));
     const int colW = (dock.getWidth() - gap) / 2;
     for (std::size_t i = 0; i < sourceBadges.size(); ++i)
     {

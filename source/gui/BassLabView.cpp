@@ -29,6 +29,18 @@ BassLabView::BassLabView (SubForgeProcessor& proc, std::function<void()> onPatch
 
         macroBadges[u] = std::make_unique<ModSourceBadge> (srcs[u], "DRAG M" + juce::String (i + 1), cols[u]);
         addAndMakeVisible (*macroBadges[u]);
+
+        macroNameEdits[u].setMultiLine (false);
+        macroNameEdits[u].setJustification (juce::Justification::centred);
+        macroNameEdits[u].setFont (theme::monoFont (10.5f, true));
+        macroNameEdits[u].setColour (juce::TextEditor::backgroundColourId, theme::bg0);
+        macroNameEdits[u].setColour (juce::TextEditor::textColourId, cols[u]);
+        macroNameEdits[u].setColour (juce::TextEditor::outlineColourId, theme::line);
+        macroNameEdits[u].setText (processor.getMacroName (i), false);
+        macroNameEdits[u].setTooltip ("Rename Macro " + juce::String (i + 1) + " (saved with preset)");
+        macroNameEdits[u].onTextChange = [this, i]
+        { processor.setMacroName (i, macroNameEdits[static_cast<std::size_t> (i)].getText()); };
+        addAndMakeVisible (macroNameEdits[u]);
     }
 
     analyzer = std::make_unique<ScopeSpectrum> (processor.getEngine());
@@ -158,6 +170,13 @@ void BassLabView::syncSelection()
     const int cur = processor.getCurrentPresetIndex();
     for (std::size_t i = 0; i < presetButtons.size(); ++i)
         presetButtons[i]->setToggleState (presetButtonIndices[i] == cur, juce::dontSendNotification);
+    for (int m = 0; m < 4; ++m)
+    {
+        auto& ed = macroNameEdits[static_cast<std::size_t> (m)];
+        const auto name = processor.getMacroName (m);
+        if (! ed.hasKeyboardFocus (true) && ed.getText() != name)
+            ed.setText (name, false);
+    }
 }
 
 void BassLabView::refreshTelemetry()
@@ -194,13 +213,16 @@ void BassLabView::resized()
     mh.removeFromRight (6);
     randomizeBtn.setBounds (mh.removeFromRight (126));
 
-    mc.removeFromTop (8);
-    auto badgeRow = mc.removeFromBottom (24);
+    mc.removeFromTop (6);
+    auto badgeRow = mc.removeFromBottom (22);
+    mc.removeFromBottom (4);
+    auto nameRow = mc.removeFromBottom (22);
     mc.removeFromBottom (4);
     const int colW = mc.getWidth() / 4;
     for (std::size_t i = 0; i < 4; ++i)
     {
         macroKnobs[i]->setBounds (mc.removeFromLeft (colW).reduced (4, 0));
+        macroNameEdits[i].setBounds (nameRow.removeFromLeft (colW).reduced (8, 0));
         macroBadges[i]->setBounds (badgeRow.removeFromLeft (colW).reduced (12, 0));
     }
 

@@ -64,8 +64,31 @@ enum class UnisonStack : std::uint8_t
     center,
     octave,
     fifth,
+    oct2,
+    centerOct,
     count
 };
+
+inline juce::StringArray unisonStackNames()
+{
+    return { "Classic", "Center", "Octave (+12)", "Fifth (+7)", "2 Oct (+24)", "Center+12" };
+}
+
+// Serum 1 Global tab per-oscillator Unison Detune curve modes!
+enum class UnisonMode : std::uint8_t
+{
+    linear = 0,
+    super,
+    exp,
+    inv,
+    random,
+    count
+};
+
+inline juce::StringArray unisonModeNames()
+{
+    return { "Linear", "Super", "Exp", "Inv", "Random" };
+}
 
 struct OscParams
 {
@@ -81,12 +104,16 @@ struct OscParams
     float unisonWidth = 1.0f;    // 0..1
     float unisonPower = 0.0f;    // -1..+1 detune curve power (Vital/Serum)
     UnisonStack stack = UnisonStack::classic;
-    float phaseOffset = 0.0f; // 0..1
-    float phaseRandom = 0.0f; // 0..1 (0 = bass-locked!)
-    float stereoPhase = 0.0f; // 0..1 R-channel phase offset
-    float level = 0.8f;       // 0..1
-    float pan = 0.0f;         // -1..+1
-    float pitchSemi = 0.0f;   // total pitch offset in semitones
+    UnisonMode unisonMode = UnisonMode::linear; // Serum Global unison mode
+    float unisonRange = 2.0f;                   // Serum Global unison detune range (semitones: 1..48; default 2)
+    float unisonWtSpread = 0.0f;                // Serum Global per-voice WT Pos spread (-1..+1)
+    float unisonWarpSpread = 0.0f;              // Serum Global per-voice Warp spread (-1..+1)
+    float phaseOffset = 0.0f;                   // 0..1
+    float phaseRandom = 0.0f;                   // 0..1 (0 = bass-locked!)
+    float stereoPhase = 0.0f;                   // 0..1 R-channel phase offset
+    float level = 0.8f;                         // 0..1
+    float pan = 0.0f;                           // -1..+1
+    float pitchSemi = 0.0f;                     // total pitch offset in semitones
 };
 
 // Serum/Vital-caliber band-limited wavetable oscillator with 16-voice unison, 14 Phase/FM/RM warp modes,
@@ -109,6 +136,7 @@ public:
 private:
     double sampleRate = 48000.0;
     std::array<float, kMaxUnisonVoices> phases {};
+    std::array<float, kMaxUnisonVoices> voiceRandDetune {};
 };
 
 enum class SubShape : std::uint8_t
@@ -158,21 +186,29 @@ enum class NoiseType : std::uint8_t
     metallicGrit,
     subClick,
     userSample,
+    // Extended built-in Serum-style noise & transient bank (indices 7..12)
+    vinylCrackle,
+    tapeHiss,
+    kickTransient,
+    glassAir,
+    crowdBreath,
+    analogHum,
     count
 };
 
 inline juce::StringArray noiseTypeNames()
 {
-    return { "White", "Pink", "Brown", "Bright Air", "Metallic", "Sub Click", "User Sample" };
+    return { "White",      "Pink",      "Brown",    "Bright Air", "Metallic",     "Sub Click", "User Sample",
+             "Vinyl Dust", "Tape Hiss", "Kick Atk", "Glass Air",  "Breath Organ", "Analog Hum" };
 }
 
 class NoiseOscillator
 {
 public:
     void prepare (double newSampleRate) noexcept;
-    void trigger() noexcept;
+    void trigger (float phaseOffset = 0.0f, const NoiseSampleData* userSample = nullptr) noexcept;
     void processSample (NoiseType type, float color, float pitchSemi, bool keytrack, bool oneShot, float midiNote,
-                        const NoiseSampleData* userSample, float& outL, float& outR) noexcept;
+                        const NoiseSampleData* userSample, float& outL, float& outR, float pan = 0.0f) noexcept;
 
     static NoiseSamplePtr loadSampleFile (const juce::File& file);
 

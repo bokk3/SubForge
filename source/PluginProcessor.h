@@ -7,7 +7,9 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include <array>
 #include <atomic>
+#include <vector>
 
 namespace subforge
 {
@@ -56,6 +58,23 @@ public:
     juce::String getCurrentPresetName() const;
     int getCurrentPresetIndex() const noexcept { return currentPreset; }
 
+    // Serum 1 workflow: Undo/Redo, A/B Compare, Custom Macro Names, Resample to OSC!
+    void pushUndoSnapshot();
+    bool canUndo() const noexcept { return undoIndex > 0; }
+    bool canRedo() const noexcept { return undoIndex >= 0 && undoIndex + 1 < static_cast<int> (undoStack.size()); }
+    bool undo();
+    bool redo();
+
+    void toggleAB();
+    void copyActiveToOtherAB();
+    int getActiveABSlot() const noexcept { return activeAbSlot; }
+
+    void setMacroName (int index, const juce::String& name);
+    juce::String getMacroName (int index) const;
+
+    // Offline resample current synth output into a band-limited wavetable assigned to OSC A (0), B (1), or C (2).
+    int resampleToOsc (int oscIndex, int midiNote = 48, int numFrames = dsp::kDefaultFrames);
+
     float getCpuLoad() const noexcept { return cpuLoad.load (std::memory_order_relaxed); }
 
 private:
@@ -69,6 +88,12 @@ private:
 
     int currentPreset = 0;
     juce::String presetName { "Neuro Reese" };
+    std::array<juce::String, 4> macroNames { "MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4" };
+    std::vector<juce::ValueTree> undoStack;
+    int undoIndex = -1;
+    std::array<juce::ValueTree, 2> abSlots;
+    int activeAbSlot = 0;
+    int resampleCounter = 1;
     juce::Random random { 0x5f01b455 };
     std::atomic<float> cpuLoad { 0.0f };
 

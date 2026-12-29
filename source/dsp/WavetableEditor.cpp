@@ -19,10 +19,12 @@ constexpr float kTwoPi = 2.0f * std::numbers::pi_v<float>;
 class FormulaParser
 {
 public:
-    FormulaParser (const std::string& expr, double xVal, double zVal)
+    FormulaParser (const std::string& expr, double xVal, double zVal, double inVal = 0.0, double qVal = 0.0)
         : src (expr)
         , x (xVal)
         , z (zVal)
+        , inSample (inVal)
+        , qHarm (qVal)
     {
     }
 
@@ -172,6 +174,10 @@ private:
                 return x;
             if (id == "z" || id == "t" || id == "y")
                 return z;
+            if (id == "in")
+                return inSample;
+            if (id == "q")
+                return qHarm;
             if (id == "pi")
                 return std::numbers::pi;
             if (id == "e")
@@ -231,6 +237,22 @@ private:
             const double f = p - std::floor (p);
             return 1.0 - 4.0 * std::abs (f - 0.5);
         }
+        if (fn == "floor")
+            return std::floor (v0);
+        if (fn == "ceil")
+            return std::ceil (v0);
+        if (fn == "rint" || fn == "round")
+            return std::round (v0);
+        if (fn == "fmod" || fn == "mod")
+        {
+            const double d = arg (1, 1.0);
+            return std::abs (d) > 1.0e-12 ? std::fmod (v0, d) : 0.0;
+        }
+        if (fn == "rand")
+        {
+            const double s = std::sin (v0 * 12.9898 + x * 78.233 + z * 37.719) * 43758.5453;
+            return 2.0 * (s - std::floor (s)) - 1.0;
+        }
         err = "Unknown function '" + fn + "'";
         return 0.0;
     }
@@ -238,6 +260,8 @@ private:
     const std::string& src;
     double x = 0.0;
     double z = 0.0;
+    double inSample = 0.0;
+    double qHarm = 0.0;
     std::size_t pos = 0;
     std::string err;
 };
@@ -255,15 +279,41 @@ WavetableEditorEngine::WavetableEditorEngine()
 
 void WavetableEditorEngine::loadFromWavetable (const Wavetable& wt)
 {
-    frames.resize (static_cast<std::size_t> (kDefaultFrames));
-    for (int f = 0; f < kDefaultFrames; ++f)
+    const int n = juce::jlimit (1, kMaxFrames, wt.numFrames);
+    frames.resize (static_cast<std::size_t> (n));
+    for (int f = 0; f < n; ++f)
     {
-        const float pos = static_cast<float> (f) / static_cast<float> (kDefaultFrames - 1);
+        const float pos = n > 1 ? static_cast<float> (f) / static_cast<float> (n - 1) : 0.0f;
         auto& dst = frames[static_cast<std::size_t> (f)];
         for (int i = 0; i < kTableSize; ++i)
             dst[static_cast<std::size_t> (i)] =
                 wt.sampleMorphed (0, pos, static_cast<float> (i) / static_cast<float> (kTableSize));
     }
+}
+
+void WavetableEditorEngine::setNumFrames (int count)
+{
+    const int nextN = juce::jlimit (1, kMaxFrames, count);
+    const int oldN = static_cast<int> (frames.size());
+    if (nextN == oldN)
+        return;
+
+    std::vector<std::array<float, kTableSize>> resized (static_cast<std::size_t> (nextN));
+    for (int f = 0; f < nextN; ++f)
+    {
+        const float pos = nextN > 1 ? static_cast<float> (f) / static_cast<float> (nextN - 1) : 0.0f;
+        const float oldPos = pos * static_cast<float> (std::max (0, oldN - 1));
+        const int i0 = juce::jlimit (0, oldN - 1, static_cast<int> (oldPos));
+        const int i1 = std::min (oldN - 1, i0 + 1);
+        const float frac = oldPos - static_cast<float> (i0);
+        auto& dst = resized[static_cast<std::size_t> (f)];
+        const auto& a = frames[static_cast<std::size_t> (i0)];
+        const auto& b = frames[static_cast<std::size_t> (i1)];
+        for (int i = 0; i < kTableSize; ++i)
+            dst[static_cast<std::size_t> (i)] =
+                a[static_cast<std::size_t> (i)] * (1.0f - frac) + b[static_cast<std::size_t> (i)] * frac;
+    }
+    frames = std::move (resized);
 }
 
 std::array<float, kTableSize>& WavetableEditorEngine::frame (int index) noexcept
@@ -339,10 +389,12 @@ juce::String WavetableEditorEngine::applyFormula (const juce::String& expression
         const double z =
             static_cast<double> (f) / static_cast<double> (std::max (1, static_cast<int> (frames.size()) - 1));
         auto& dst = frames[static_cast<std::size_t> (f)];
+        const auto prev = dst;
         for (int i = 0; i < kTableSize; ++i)
         {
             const double x = 2.0 * static_cast<double> (i) / static_cast<double> (kTableSize) - 1.0;
-            FormulaParser p (exprStd, x, z);
+            const double q = static_cast<double> (i + 1) / static_cast<double> (kTableSize);
+            FormulaParser p (exprStd, x, z, static_cast<double> (prev[static_cast<std::size_t> (i)]), q);
             dst[static_cast<std::size_t> (i)] = static_cast<float> (std::clamp (p.parse (err), -4.0, 4.0));
         }
         removeDcFrame (f);
@@ -365,6 +417,12 @@ void WavetableEditorEngine::normalizeFrame (int frameIdx) noexcept
     }
 }
 
+void WavetableEditorEngine::normalizeAllFrames() noexcept
+{
+    for (int f = 0; f < static_cast<int> (frames.size()); ++f)
+        normalizeFrame (f);
+}
+
 void WavetableEditorEngine::removeDcFrame (int frameIdx) noexcept
 {
     auto& dst = frame (frameIdx);
@@ -374,6 +432,12 @@ void WavetableEditorEngine::removeDcFrame (int frameIdx) noexcept
     const float dc = static_cast<float> (sum / static_cast<double> (kTableSize));
     for (float& s : dst)
         s -= dc;
+}
+
+void WavetableEditorEngine::removeDcAllFrames() noexcept
+{
+    for (int f = 0; f < static_cast<int> (frames.size()); ++f)
+        removeDcFrame (f);
 }
 
 void WavetableEditorEngine::mirrorFrame (int frameIdx) noexcept
@@ -387,6 +451,58 @@ void WavetableEditorEngine::reverseFrame (int frameIdx) noexcept
 {
     auto& dst = frame (frameIdx);
     std::reverse (dst.begin(), dst.end());
+}
+
+void WavetableEditorEngine::crossfadeEdges (int frameIdx, int edgeSamples) noexcept
+{
+    auto& dst = frame (frameIdx);
+    const int n = juce::jlimit (4, kTableSize / 4, edgeSamples);
+    const float endAvg = 0.5f * (dst[0] + dst[static_cast<std::size_t> (kTableSize - 1)]);
+    for (int i = 0; i < n; ++i)
+    {
+        const float t = static_cast<float> (i) / static_cast<float> (n);
+        const float w = 0.5f - 0.5f * std::cos (kPi * t);
+        dst[static_cast<std::size_t> (i)] = endAvg * (1.0f - w) + dst[static_cast<std::size_t> (i)] * w;
+        const auto ri = static_cast<std::size_t> (kTableSize - 1 - i);
+        dst[ri] = endAvg * (1.0f - w) + dst[ri] * w;
+    }
+}
+
+void WavetableEditorEngine::crossfadeFrames (int fadeFrames) noexcept
+{
+    const int total = static_cast<int> (frames.size());
+    const int span = juce::jlimit (1, std::max (1, total / 4), fadeFrames);
+    if (total < 4)
+        return;
+
+    const auto orig = frames;
+    for (int f = 0; f < total; ++f)
+    {
+        auto& dst = frames[static_cast<std::size_t> (f)];
+        dst.fill (0.0f);
+        float wSum = 0.0f;
+        for (int d = -span; d <= span; ++d)
+        {
+            const int srcIdx = juce::jlimit (0, total - 1, f + d);
+            const float w = 1.0f - static_cast<float> (std::abs (d)) / static_cast<float> (span + 1);
+            const auto& s = orig[static_cast<std::size_t> (srcIdx)];
+            for (int i = 0; i < kTableSize; ++i)
+                dst[static_cast<std::size_t> (i)] += s[static_cast<std::size_t> (i)] * w;
+            wSum += w;
+        }
+        const float inv = 1.0f / std::max (1.0e-5f, wSum);
+        for (float& v : dst)
+            v *= inv;
+        normalizeFrame (f);
+    }
+}
+
+void WavetableEditorEngine::zeroPhaseFrame (int frameIdx) noexcept
+{
+    std::array<float, kNumHarmonics> mags {}, phases {};
+    extractHarmonics (frameIdx, mags, phases);
+    phases.fill (-kPi * 0.5f); // sine-aligned zero phase (Serum "Phase -> Zero")
+    applyHarmonics (frameIdx, mags, phases);
 }
 
 void WavetableEditorEngine::morphFrames (int startFrame, int endFrame, bool spectral) noexcept

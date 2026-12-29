@@ -57,10 +57,12 @@ private:
     std::vector<std::unique_ptr<ModKnob>> ownedKnobs;
     std::vector<ModKnob*> allKnobs;
 
-    juce::ComboBox distModeBox, delayModeBox, delaySyncLBox, delaySyncRBox, fxFilterTypeBox;
-    juce::ToggleButton distPreBtn { "PRE" }, limiterBtn { "LIM" };
+    juce::ComboBox distModeBox, delayModeBox, delaySyncLBox, delaySyncRBox, fxFilterTypeBox, eqLowModeBox,
+        eqHighModeBox;
+    juce::ToggleButton distPreBtn { "PRE" }, compMbBtn { "MB" }, reverbHallBtn { "HALL" }, limiterBtn { "LIM" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> distModeAtt, delayModeAtt, delaySyncLAtt,
-        delaySyncRAtt, fxFilterTypeAtt;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> distPreAtt, limiterAtt;
+        delaySyncRAtt, fxFilterTypeAtt, eqLowModeAtt, eqHighModeAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> distPreAtt, compMbAtt, reverbHallAtt,
+        limiterAtt;
 };
 } // namespace subforge

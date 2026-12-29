@@ -235,11 +235,16 @@ void EnvelopeView::paint (juce::Graphics& g)
 LfoEditorView::LfoEditorView (juce::AudioProcessorValueTreeState& apvts, dsp::SynthEngine& synthEngine)
     : engine (synthEngine)
 {
-    const std::array<juce::String, 6> names { "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6" };
-    const std::array<dsp::ModSource, 6> sources { dsp::ModSource::lfo1, dsp::ModSource::lfo2, dsp::ModSource::lfo3,
-                                                  dsp::ModSource::lfo4, dsp::ModSource::lfo5, dsp::ModSource::lfo6 };
-    const std::array<juce::Colour, 6> cols { theme::lime,  theme::cyan,  theme::violet,
-                                             theme::amber, theme::coral, theme::cyanBright };
+    const std::array<juce::String, dsp::kNumLfos> names { "LFO 1", "LFO 2", "LFO 3", "LFO 4",
+                                                          "LFO 5", "LFO 6", "LFO 7", "LFO 8" };
+    const std::array<dsp::ModSource, dsp::kNumLfos> sources { dsp::ModSource::lfo1, dsp::ModSource::lfo2,
+                                                              dsp::ModSource::lfo3, dsp::ModSource::lfo4,
+                                                              dsp::ModSource::lfo5, dsp::ModSource::lfo6,
+                                                              dsp::ModSource::lfo7, dsp::ModSource::lfo8 };
+    const std::array<juce::Colour, dsp::kNumLfos> cols {
+        theme::lime,  theme::cyan,       theme::violet, theme::amber,
+        theme::coral, theme::cyanBright, theme::lime,   theme::violet
+    };
 
     shapePresetBox.addItemList (dsp::lfoShapePresetNames(), 1);
     shapePresetBox.setTextWhenNothingSelected ("Shape...");
@@ -253,6 +258,43 @@ LfoEditorView::LfoEditorView (juce::AudioProcessorValueTreeState& apvts, dsp::Sy
         }
     };
     addAndMakeVisible (shapePresetBox);
+
+    saveShapeBtn.setTooltip ("Save current LFO shape (.sflfo)");
+    saveShapeBtn.onClick = [this]
+    {
+        shapeChooser = std::make_unique<juce::FileChooser> (
+            "Save LFO Shape", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.sflfo");
+        shapeChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles |
+                                       juce::FileBrowserComponent::warnAboutOverwriting,
+                                   [this] (const juce::FileChooser& fc)
+                                   {
+                                       auto f = fc.getResult();
+                                       if (f == juce::File {})
+                                           return;
+                                       if (! f.hasFileExtension ("sflfo"))
+                                           f = f.withFileExtension ("sflfo");
+                                       (void)engine.getLfoShape (selected).saveToFile (f);
+                                   });
+    };
+    loadShapeBtn.setTooltip ("Load an LFO shape (.sflfo)");
+    loadShapeBtn.onClick = [this]
+    {
+        shapeChooser = std::make_unique<juce::FileChooser> (
+            "Load LFO Shape", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.sflfo");
+        shapeChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                   [this] (const juce::FileChooser& fc)
+                                   {
+                                       const auto f = fc.getResult();
+                                       dsp::LfoShape loaded;
+                                       if (f.existsAsFile() && dsp::LfoShape::loadFromFile (f, loaded))
+                                       {
+                                           commitShape (loaded);
+                                           repaint();
+                                       }
+                                   });
+    };
+    addAndMakeVisible (saveShapeBtn);
+    addAndMakeVisible (loadShapeBtn);
 
     for (int i = 0; i < dsp::kNumLfos; ++i)
     {
@@ -269,9 +311,12 @@ LfoEditorView::LfoEditorView (juce::AudioProcessorValueTreeState& apvts, dsp::Sy
         s.modeBox.addItemList (dsp::lfoModeNames(), 1);
         s.syncBox.addItemList (dsp::lfoSyncNames(), 1);
         s.bipolarBtn.setButtonText ("BI");
+        s.anchorBtn.setButtonText ("ANC");
+        s.anchorBtn.setTooltip ("Anchor BPM phase");
         addChildComponent (s.modeBox);
         addChildComponent (s.syncBox);
         addChildComponent (s.bipolarBtn);
+        addChildComponent (s.anchorBtn);
 
         s.modeAtt =
             std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, pre + "_mode", s.modeBox);
@@ -279,6 +324,8 @@ LfoEditorView::LfoEditorView (juce::AudioProcessorValueTreeState& apvts, dsp::Sy
             std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, pre + "_sync", s.syncBox);
         s.bipolarAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, pre + "_bipolar",
                                                                                                s.bipolarBtn);
+        s.anchorAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, pre + "_anchor",
+                                                                                              s.anchorBtn);
 
         s.rate =
             std::make_unique<ModKnob> (apvts, engine.getModMatrix(), pre + "_rate", "RATE", cols[u], false, formatHz);
@@ -313,6 +360,7 @@ void LfoEditorView::selectLfo (int idx)
         sets[u].modeBox.setVisible (vis);
         sets[u].syncBox.setVisible (vis);
         sets[u].bipolarBtn.setVisible (vis);
+        sets[u].anchorBtn.setVisible (vis);
         sets[u].rate->setVisible (vis);
         sets[u].smooth->setVisible (vis);
         sets[u].phase->setVisible (vis);
@@ -325,8 +373,10 @@ void LfoEditorView::selectLfo (int idx)
 void LfoEditorView::refreshTelemetry() noexcept
 {
     const auto u = static_cast<std::size_t> (selected);
-    const std::array<dsp::ModSource, 6> sources { dsp::ModSource::lfo1, dsp::ModSource::lfo2, dsp::ModSource::lfo3,
-                                                  dsp::ModSource::lfo4, dsp::ModSource::lfo5, dsp::ModSource::lfo6 };
+    const std::array<dsp::ModSource, dsp::kNumLfos> sources { dsp::ModSource::lfo1, dsp::ModSource::lfo2,
+                                                              dsp::ModSource::lfo3, dsp::ModSource::lfo4,
+                                                              dsp::ModSource::lfo5, dsp::ModSource::lfo6,
+                                                              dsp::ModSource::lfo7, dsp::ModSource::lfo8 };
     badges[u]->setActivity (engine.getModMatrix().getSourceLevel (sources[u]));
     for (auto* k :
          { sets[u].rate.get(), sets[u].smooth.get(), sets[u].phase.get(), sets[u].delay.get(), sets[u].rise.get() })
@@ -345,18 +395,22 @@ void LfoEditorView::resized()
     auto top = b.removeFromTop (22);
     for (int i = 0; i < dsp::kNumLfos; ++i)
     {
-        tabs[static_cast<std::size_t> (i)].setBounds (top.removeFromLeft (30));
-        top.removeFromLeft (3);
+        tabs[static_cast<std::size_t> (i)].setBounds (top.removeFromLeft (24));
+        top.removeFromLeft (2);
     }
-    auto badgeArea = top.removeFromRight (92);
+    auto badgeArea = top.removeFromRight (84);
     for (auto& badge : badges)
         badge->setBounds (badgeArea);
-    top.removeFromRight (4);
-    shapePresetBox.setBounds (top.removeFromRight (std::min (100, top.getWidth())));
+    top.removeFromRight (3);
+    loadShapeBtn.setBounds (top.removeFromRight (28));
+    top.removeFromRight (2);
+    saveShapeBtn.setBounds (top.removeFromRight (28));
+    top.removeFromRight (3);
+    shapePresetBox.setBounds (top.removeFromRight (std::min (92, std::max (50, top.getWidth()))));
 
     b.removeFromTop (6);
     auto bottom = b.removeFromBottom (66);
-    auto leftControls = bottom.removeFromLeft (142);
+    auto leftControls = bottom.removeFromLeft (148);
     auto modeRow = leftControls.removeFromTop (26);
     leftControls.removeFromTop (6);
     auto syncRow = leftControls.removeFromTop (26);
@@ -365,10 +419,14 @@ void LfoEditorView::resized()
     for (auto& s : sets)
     {
         auto mRow = modeRow;
-        s.modeBox.setBounds (mRow.removeFromLeft (90));
-        mRow.removeFromLeft (4);
+        s.modeBox.setBounds (mRow.removeFromLeft (86));
+        mRow.removeFromLeft (3);
         s.bipolarBtn.setBounds (mRow);
-        s.syncBox.setBounds (syncRow);
+
+        auto sRow = syncRow;
+        s.syncBox.setBounds (sRow.removeFromLeft (86));
+        sRow.removeFromLeft (3);
+        s.anchorBtn.setBounds (sRow);
 
         auto kr = bottom;
         s.rate->setBounds (kr.removeFromLeft (kw));
@@ -407,8 +465,11 @@ void LfoEditorView::commitShape (const dsp::LfoShape& shape)
 
 void LfoEditorView::paint (juce::Graphics& g)
 {
-    const std::array<juce::Colour, 4> cols { theme::lime, theme::cyan, theme::violet, theme::amber };
-    const auto accent = cols[static_cast<std::size_t> (selected)];
+    const std::array<juce::Colour, dsp::kNumLfos> cols {
+        theme::lime,  theme::cyan,       theme::violet, theme::amber,
+        theme::coral, theme::cyanBright, theme::lime,   theme::violet
+    };
+    const auto accent = cols[static_cast<std::size_t> (juce::jlimit (0, dsp::kNumLfos - 1, selected))];
     theme::drawCard (g, getLocalBounds().toFloat(), theme::radius, accent);
     theme::drawWell (g, graphBounds, 6.0f);
 
@@ -463,20 +524,26 @@ void LfoEditorView::paint (juce::Graphics& g)
     g.setColour (theme::textPrimary);
     g.fillEllipse (playX - 3.5f, playY - 3.5f, 7.0f, 7.0f);
 
-    // Editable nodes
+    // Editable nodes (+ Serum loop point marker)
     for (int i = 0; i < shape.numNodes; ++i)
     {
         const auto pt = nodeToScreen (shape.nodes[static_cast<std::size_t> (i)]);
         const bool isDragged = (i == draggedNode);
+        const bool isLoop = (i == shape.loopNode);
+        if (isLoop)
+        {
+            g.setColour (theme::amber.withAlpha (0.55f));
+            g.drawVerticalLine (juce::roundToInt (pt.x), inner.getY(), inner.getBottom());
+        }
         g.setColour (theme::bg0);
         g.fillEllipse (pt.x - 4.5f, pt.y - 4.5f, 9.0f, 9.0f);
-        g.setColour (isDragged ? theme::textPrimary : accent);
-        g.drawEllipse (pt.x - 4.5f, pt.y - 4.5f, 9.0f, 9.0f, isDragged ? 2.0f : 1.5f);
+        g.setColour (isLoop ? theme::amber : (isDragged ? theme::textPrimary : accent));
+        g.drawEllipse (pt.x - 4.5f, pt.y - 4.5f, 9.0f, 9.0f, (isDragged || isLoop) ? 2.0f : 1.5f);
     }
 
     g.setFont (theme::monoFont (9.0f));
     g.setColour (theme::textSecondary.withAlpha (0.6f));
-    g.drawText ("DRAG NODES / DBL-CLICK ADD-DEL", inner.toNearestInt().removeFromTop (12),
+    g.drawText ("DRAG / DBL-CLICK ADD-DEL / R-CLICK LOOP", inner.toNearestInt().removeFromTop (12),
                 juce::Justification::centredRight);
 }
 
@@ -484,7 +551,19 @@ void LfoEditorView::mouseDown (const juce::MouseEvent& e)
 {
     if (! graphBounds.contains (e.position))
         return;
-    draggedNode = hitTestNode (e.position);
+    const int hit = hitTestNode (e.position);
+    if (e.mods.isRightButtonDown() && hit >= 0)
+    {
+        auto shape = engine.getLfoShape (selected);
+        if (hit < shape.numNodes - 1)
+        {
+            shape.loopNode = (shape.loopNode == hit) ? -1 : hit;
+            commitShape (shape);
+            repaint();
+        }
+        return;
+    }
+    draggedNode = hit;
     repaint();
 }
 
