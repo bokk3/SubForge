@@ -40,6 +40,7 @@ private:
 
     std::array<std::unique_ptr<ModKnob>, 4> macroKnobs;
     std::array<std::unique_ptr<ModSourceBadge>, 4> macroBadges;
+    std::array<juce::TextEditor, 4> macroNameEdits;
     std::unique_ptr<ScopeSpectrum> analyzer;
 
     juce::TextButton randomizeBtn { "RANDOMIZE BASS" };

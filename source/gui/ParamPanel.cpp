@@ -37,11 +37,16 @@ ParamPanel::ParamPanel (juce::AudioProcessorValueTreeState& apvts, const juce::S
                 row->bAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, it.paramId,
                                                                                                     row->toggle);
                 break;
+            case Kind::action:
+                row->actionBtn.setButtonText (it.paramId);
+                row->actionBtn.onClick = it.onAction;
+                addAndMakeVisible (row->actionBtn);
+                break;
         }
         rows.push_back (std::move (row));
     }
 
-    setSize (360, 44 + static_cast<int> (rows.size()) * 30 + 10);
+    setSize (380, 44 + static_cast<int> (rows.size()) * 30 + 10);
 }
 
 void ParamPanel::paint (juce::Graphics& g)
@@ -72,6 +77,9 @@ void ParamPanel::resized()
                 break;
             case Kind::toggle:
                 r->toggle.setBounds (line.removeFromLeft (40));
+                break;
+            case Kind::action:
+                r->actionBtn.setBounds (line.reduced (0, 2));
                 break;
         }
     }

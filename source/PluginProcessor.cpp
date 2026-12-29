@@ -14,6 +14,9 @@ SubForgeProcessor::SubForgeProcessor()
 {
     paramCache.bind (apvts);
     loadFactoryPreset (0);
+    pushUndoSnapshot();
+    abSlots[0] = buildStateTree();
+    abSlots[1] = abSlots[0].createCopy();
 }
 
 void SubForgeProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -99,18 +102,23 @@ void SubForgeProcessor::loadFactoryPreset (int index)
     const auto& preset = list[static_cast<std::size_t> (currentPreset)];
     state::applyPreset (preset, apvts, engine);
     presetName = preset.name;
+    macroNames = { "MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4" };
+    pushUndoSnapshot();
 }
 
 void SubForgeProcessor::initPatch()
 {
     state::resetToInit (apvts, engine);
     presetName = "Init Patch";
+    macroNames = { "MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4" };
+    pushUndoSnapshot();
 }
 
 void SubForgeProcessor::randomizePatch()
 {
     state::randomizeBassPatch (apvts, engine, random);
     presetName = "Random Bass";
+    pushUndoSnapshot();
 }
 
 juce::String SubForgeProcessor::getCurrentPresetName() const
@@ -118,12 +126,96 @@ juce::String SubForgeProcessor::getCurrentPresetName() const
     return presetName;
 }
 
+void SubForgeProcessor::pushUndoSnapshot()
+{
+    constexpr std::size_t maxUndo = 32;
+    auto snap = buildStateTree();
+    if (undoIndex >= 0 && undoIndex + 1 < static_cast<int> (undoStack.size()))
+        undoStack.erase (undoStack.begin() + undoIndex + 1, undoStack.end());
+    undoStack.push_back (std::move (snap));
+    if (undoStack.size() > maxUndo)
+        undoStack.erase (undoStack.begin());
+    undoIndex = static_cast<int> (undoStack.size()) - 1;
+}
+
+bool SubForgeProcessor::undo()
+{
+    if (! canUndo())
+        return false;
+    --undoIndex;
+    applyStateTree (undoStack[static_cast<std::size_t> (undoIndex)]);
+    return true;
+}
+
+bool SubForgeProcessor::redo()
+{
+    if (! canRedo())
+        return false;
+    ++undoIndex;
+    applyStateTree (undoStack[static_cast<std::size_t> (undoIndex)]);
+    return true;
+}
+
+void SubForgeProcessor::toggleAB()
+{
+    abSlots[static_cast<std::size_t> (activeAbSlot)] = buildStateTree();
+    activeAbSlot = 1 - activeAbSlot;
+    if (abSlots[static_cast<std::size_t> (activeAbSlot)].isValid())
+        applyStateTree (abSlots[static_cast<std::size_t> (activeAbSlot)]);
+}
+
+void SubForgeProcessor::copyActiveToOtherAB()
+{
+    const auto snap = buildStateTree();
+    abSlots[static_cast<std::size_t> (activeAbSlot)] = snap;
+    abSlots[static_cast<std::size_t> (1 - activeAbSlot)] = snap.createCopy();
+}
+
+void SubForgeProcessor::setMacroName (int index, const juce::String& name)
+{
+    if (! juce::isPositiveAndBelow (index, 4))
+        return;
+    const auto trimmed = name.trim();
+    macroNames[static_cast<std::size_t> (index)] =
+        trimmed.isNotEmpty() ? trimmed.substring (0, 14) : ("MACRO " + juce::String (index + 1));
+}
+
+juce::String SubForgeProcessor::getMacroName (int index) const
+{
+    if (! juce::isPositiveAndBelow (index, 4))
+        return "MACRO";
+    return macroNames[static_cast<std::size_t> (index)];
+}
+
+int SubForgeProcessor::resampleToOsc (int oscIndex, int midiNote, int numFrames)
+{
+    const int idxClamped = juce::jlimit (0, 2, oscIndex);
+    const auto params = paramCache.snapshot();
+    const auto wtName = "Resample " + juce::String (resampleCounter++);
+    auto wt = engine.resampleToWavetable (params, 140.0, wtName, midiNote, numFrames);
+    if (wt == nullptr)
+        return -1;
+    const int tableIdx = engine.getWavetableBank().addOrReplaceCustomTable (std::move (wt));
+    const juce::String prefix = idxClamped == 0 ? "oscA" : (idxClamped == 1 ? "oscB" : "oscC");
+    if (auto* p = apvts.getParameter (prefix + "_table"))
+        p->setValueNotifyingHost (p->convertTo0to1 (static_cast<float> (tableIdx)));
+    if (auto* on = apvts.getParameter (prefix + "_on"))
+        on->setValueNotifyingHost (1.0f);
+    pushUndoSnapshot();
+    return tableIdx;
+}
+
 juce::ValueTree SubForgeProcessor::buildStateTree()
 {
     juce::ValueTree root ("SubForgePatch");
-    root.setProperty ("version", 2, nullptr);
+    root.setProperty ("version", 3, nullptr);
     root.setProperty ("presetName", presetName, nullptr);
     root.setProperty ("presetIndex", currentPreset, nullptr);
+
+    juce::ValueTree macroTree ("MacroNames");
+    for (int m = 0; m < 4; ++m)
+        macroTree.setProperty ("m" + juce::String (m), macroNames[static_cast<std::size_t> (m)], nullptr);
+    root.appendChild (macroTree, nullptr);
 
     root.appendChild (apvts.copyState(), nullptr);
     root.appendChild (engine.getModMatrix().toValueTree(), nullptr);
@@ -132,16 +224,8 @@ juce::ValueTree SubForgeProcessor::buildStateTree()
     for (int l = 0; l < dsp::kNumLfos; ++l)
     {
         const auto shape = engine.getLfoShape (l);
-        juce::ValueTree st ("Lfo");
+        auto st = shape.toValueTree();
         st.setProperty ("index", l, nullptr);
-        for (int n = 0; n < shape.numNodes; ++n)
-        {
-            juce::ValueTree nt ("Node");
-            nt.setProperty ("x", static_cast<double> (shape.nodes[static_cast<std::size_t> (n)].x), nullptr);
-            nt.setProperty ("y", static_cast<double> (shape.nodes[static_cast<std::size_t> (n)].y), nullptr);
-            nt.setProperty ("c", static_cast<double> (shape.nodes[static_cast<std::size_t> (n)].curve), nullptr);
-            st.appendChild (nt, nullptr);
-        }
         lfoTree.appendChild (st, nullptr);
     }
     root.appendChild (lfoTree, nullptr);
@@ -163,6 +247,17 @@ void SubForgeProcessor::applyStateTree (const juce::ValueTree& root)
 
     presetName = root.getProperty ("presetName", "Custom").toString();
     currentPreset = static_cast<int> (root.getProperty ("presetIndex", 0));
+
+    if (const auto macroTree = root.getChildWithName ("MacroNames"); macroTree.isValid())
+    {
+        for (int m = 0; m < 4; ++m)
+            setMacroName (m,
+                          macroTree.getProperty ("m" + juce::String (m), "MACRO " + juce::String (m + 1)).toString());
+    }
+    else
+    {
+        macroNames = { "MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4" };
+    }
 
     if (const auto paramsTree = root.getChildWithName (apvts.state.getType()); paramsTree.isValid())
     {
@@ -186,17 +281,7 @@ void SubForgeProcessor::applyStateTree (const juce::ValueTree& root)
             const auto lIdx = static_cast<int> (st.getProperty ("index", -1));
             if (! juce::isPositiveAndBelow (lIdx, dsp::kNumLfos))
                 continue;
-            dsp::LfoShape shape;
-            shape.numNodes = std::min (dsp::kMaxLfoNodes, st.getNumChildren());
-            for (int n = 0; n < shape.numNodes; ++n)
-            {
-                const auto nt = st.getChild (n);
-                shape.nodes[static_cast<std::size_t> (n)] = {
-                    static_cast<float> (static_cast<double> (nt.getProperty ("x", 0.0))),
-                    static_cast<float> (static_cast<double> (nt.getProperty ("y", 0.0))),
-                    static_cast<float> (static_cast<double> (nt.getProperty ("c", 0.0)))
-                };
-            }
+            const auto shape = dsp::LfoShape::fromValueTree (st);
             if (shape.numNodes >= 2)
                 engine.setLfoShape (lIdx, shape);
         }
@@ -204,13 +289,25 @@ void SubForgeProcessor::applyStateTree (const juce::ValueTree& root)
 
     if (const auto fxOrderTree = root.getChildWithName ("FxOrder"); fxOrderTree.isValid())
     {
-        std::array<dsp::FxSlotId, dsp::kNumFxSlots> order = engine.getFxOrder();
+        std::array<dsp::FxSlotId, dsp::kNumFxSlots> order {};
+        std::array<bool, dsp::kNumFxSlots> used {};
+        int writeIdx = 0;
         for (int i = 0; i < dsp::kNumFxSlots; ++i)
         {
-            const int v = static_cast<int> (fxOrderTree.getProperty ("s" + juce::String (i), i));
-            if (juce::isPositiveAndBelow (v, dsp::kNumFxSlots))
-                order[static_cast<std::size_t> (i)] = static_cast<dsp::FxSlotId> (v);
+            const auto prop = "s" + juce::String (i);
+            if (! fxOrderTree.hasProperty (prop))
+                continue;
+            const int v = static_cast<int> (fxOrderTree.getProperty (prop, -1));
+            if (juce::isPositiveAndBelow (v, dsp::kNumFxSlots) && ! used[static_cast<std::size_t> (v)])
+            {
+                order[static_cast<std::size_t> (writeIdx++)] = static_cast<dsp::FxSlotId> (v);
+                used[static_cast<std::size_t> (v)] = true;
+            }
         }
+        // Append any missing slots (e.g. upgrading 9-slot preset to 10-slot FX rack)
+        for (int v = 0; v < dsp::kNumFxSlots && writeIdx < dsp::kNumFxSlots; ++v)
+            if (! used[static_cast<std::size_t> (v)])
+                order[static_cast<std::size_t> (writeIdx++)] = static_cast<dsp::FxSlotId> (v);
         engine.setFxOrder (order);
     }
 }

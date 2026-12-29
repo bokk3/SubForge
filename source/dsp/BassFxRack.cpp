@@ -24,6 +24,7 @@ inline float dbToGain (float db) noexcept
 
 BassFxRack::BassFxRack()
     : chorusBuf (static_cast<std::size_t> (2 * kShortBufSize), 0.0f)
+    , trueChorusBuf (static_cast<std::size_t> (2 * kShortBufSize), 0.0f)
     , flangerBuf (static_cast<std::size_t> (2 * kShortBufSize), 0.0f)
     , delayBuf (static_cast<std::size_t> (2 * kDelayBufSize), 0.0f)
     , fdnBuf (static_cast<std::size_t> (4 * kFdnSize), 0.0f)
@@ -41,6 +42,7 @@ void BassFxRack::prepare (double newSampleRate) noexcept
 void BassFxRack::reset() noexcept
 {
     std::fill (chorusBuf.begin(), chorusBuf.end(), 0.0f);
+    std::fill (trueChorusBuf.begin(), trueChorusBuf.end(), 0.0f);
     std::fill (flangerBuf.begin(), flangerBuf.end(), 0.0f);
     std::fill (delayBuf.begin(), delayBuf.end(), 0.0f);
     std::fill (fdnBuf.begin(), fdnBuf.end(), 0.0f);
@@ -50,12 +52,16 @@ void BassFxRack::reset() noexcept
     {
         const auto c = static_cast<std::size_t> (ch);
         distToneLp[c].reset();
+        distSvfIc1[c] = 0.0f;
+        distSvfIc2[c] = 0.0f;
         crushHold[c] = 0.0f;
         ottLo1[c].reset();
         ottLo2[c].reset();
         ottHi1[c].reset();
         ottHi2[c].reset();
         chorusHp[c].reset();
+        trueChorusFb[c] = 0.0f;
+        trueChorusLp[c].reset();
         flangerFb[c] = 0.0f;
         for (auto& ap : phaserAp[c])
             ap.reset();
@@ -64,7 +70,9 @@ void BassFxRack::reset() noexcept
         delayHp[c].reset();
         revHp[c].reset();
         eqLoLp[c].reset();
+        eqLoLp2[c].reset();
         eqHiLp[c].reset();
+        eqHiLp2[c].reset();
         eqMidA[c].reset();
         eqMidB[c].reset();
     }
@@ -77,13 +85,17 @@ void BassFxRack::reset() noexcept
     crushPhase = 0.0f;
     chorusWrite = 0;
     chorusLfo = 0.0f;
+    trueChorusWrite = 0;
+    trueChorusLfo = 0.0f;
     flangerWrite = 0;
     flangerLfo = 0.0f;
     phaserLfo = 0.0f;
     delayWrite = 0;
     fdnWrite = 0;
     preDelayWrite = 0;
+    reverbSpinPhase = 0.0f;
     ottEnv = { 0.01f, 0.01f, 0.01f };
+    singleCompEnv = 0.01f;
     for (auto& m : ottBandMeters)
         m.store (0.0f, std::memory_order_relaxed);
     limEnv = 1.0f;
@@ -95,17 +107,36 @@ void BassFxRack::runDistortion (const FxParams& p, float& left, float& right) no
         return;
 
     const auto drive = 1.0f + p.distDrive * 16.0f;
-    const auto toneCoeff = onePoleCoeff (350.0f + p.distTone * 13000.0f, sampleRate);
+    const auto toneFreq = std::clamp (350.0f + p.distTone * 13000.0f, 80.0f, static_cast<float> (sampleRate * 0.44));
+    const auto toneCoeff = onePoleCoeff (toneFreq, sampleRate);
+    const auto svfG = std::tan (std::numbers::pi_v<float> * toneFreq / static_cast<float> (sampleRate));
+    const auto svfK = 2.0f - 1.75f * juce::jlimit (0.0f, 0.95f, p.distFilterQ);
     const auto crushStep = 1.0f / (1.0f + p.distDrive * 28.0f);
     crushPhase += crushStep;
     const bool updateHold = crushPhase >= 1.0f;
     if (updateHold)
         crushPhase -= 1.0f;
 
+    auto filterTone = [&] (float val, int ch) -> float
+    {
+        const auto c = static_cast<std::size_t> (ch);
+        if (p.distFilterQ <= 0.05f)
+            return distToneLp[c].lp (val, toneCoeff);
+        const float a1 = 1.0f / (1.0f + svfG * (svfG + svfK));
+        const float a2 = svfG * a1;
+        const float a3 = svfG * a2;
+        const float v3 = val - distSvfIc2[c];
+        const float v1 = a1 * distSvfIc1[c] + a2 * v3;
+        const float v2 = distSvfIc2[c] + a2 * distSvfIc1[c] + a3 * v3;
+        distSvfIc1[c] = 2.0f * v1 - distSvfIc1[c];
+        distSvfIc2[c] = 2.0f * v2 - distSvfIc2[c];
+        return v2;
+    };
+
     auto shape = [&] (float x, int ch) -> float
     {
         const auto c = static_cast<std::size_t> (ch);
-        const auto in = p.distPreFilter ? distToneLp[c].lp (x, toneCoeff) : x;
+        const auto in = p.distPreFilter ? filterTone (x, ch) : x;
         const auto d = in * drive;
         float w = d;
         switch (p.distMode)
@@ -155,10 +186,18 @@ void BassFxRack::runDistortion (const FxParams& p, float& left, float& right) no
                 w = d >= 0.0f ? tri : -tri;
                 break;
             }
+            case DistMode::stompBox:
+                // Serum Stomp Box: asymmetric hard/soft guitar pedal clipping
+                w = std::tanh (std::clamp (d * 1.4f, -1.2f, 0.95f) * 1.35f);
+                break;
+            case DistMode::xShaper:
+                // Serum X-Shaper: waveshaper cubic-harmonic crossover fold
+                w = std::tanh (d - 0.38f * std::sin (d * 2.5f) + 0.18f * std::cos (d * 4.0f));
+                break;
             case DistMode::count:
                 break;
         }
-        return p.distPreFilter ? w : distToneLp[c].lp (w, toneCoeff);
+        return p.distPreFilter ? w : filterTone (w, ch);
     };
 
     const auto wl = shape (left, 0);
@@ -173,10 +212,35 @@ void BassFxRack::runOtt (const FxParams& p, float& left, float& right) noexcept
         return;
 
     const auto sr = static_cast<float> (sampleRate);
-    const auto cLo = onePoleCoeff (165.0f, sampleRate);
-    const auto cHi = onePoleCoeff (2400.0f, sampleRate);
     const auto att = 1.0f - std::exp (-1.0f / (sr * (0.002f + p.ottTime * 0.025f)));
     const auto rel = 1.0f - std::exp (-1.0f / (sr * (0.035f + p.ottTime * 0.25f)));
+    const float makeup = dbToGain (p.compGainDb);
+
+    // Serum 1 Compressor Single-Band Mode!
+    if (! p.compMultiband)
+    {
+        const float peak = std::max (std::abs (left), std::abs (right));
+        const float coeff = peak > singleCompEnv ? att : rel;
+        singleCompEnv += coeff * (peak - singleCompEnv);
+
+        const float envDb = 20.0f * std::log10 (std::max (1.0e-5f, singleCompEnv));
+        float grDb = 0.0f;
+        const float ratio = std::max (1.0f, p.compRatio);
+        if (envDb > p.compThresholdDb)
+            grDb = (p.compThresholdDb - envDb) * (1.0f - 1.0f / ratio);
+
+        const float gComp = dbToGain (grDb) * makeup;
+        const float gFinal = 1.0f + (gComp - 1.0f) * p.ottDepth;
+        left *= gFinal;
+        right *= gFinal;
+        const float meterVal = std::clamp (singleCompEnv * gFinal * 1.3f, 0.0f, 1.0f);
+        for (auto& m : ottBandMeters)
+            m.store (meterVal, std::memory_order_relaxed);
+        return;
+    }
+
+    const auto cLo = onePoleCoeff (165.0f, sampleRate);
+    const auto cHi = onePoleCoeff (2400.0f, sampleRate);
 
     float bandsL[3], bandsR[3];
     bandsL[0] = ottLo2[0].lp (ottLo1[0].lp (left, cLo), cLo);
@@ -207,7 +271,7 @@ void BassFxRack::runOtt (const FxParams& p, float& left, float& right) noexcept
             const auto ratio = targets[b] / std::max (0.008f, ottEnv[bi]);
             gain = std::clamp (std::pow (ratio, 0.58f), 0.22f, 3.8f);
         }
-        const auto gFinal = (1.0f + (gain - 1.0f) * p.ottDepth) * bandGains[b];
+        const auto gFinal = (1.0f + (gain - 1.0f) * p.ottDepth) * bandGains[b] * makeup;
         sumL += bandsL[b] * gFinal;
         sumR += bandsR[b] * gFinal;
         ottBandMeters[bi].store (std::clamp (ottEnv[bi] * gFinal * 1.4f, 0.0f, 1.0f), std::memory_order_relaxed);
@@ -258,6 +322,51 @@ void BassFxRack::runHyperDimension (const FxParams& p, float& left, float& right
 
     left += hypL * p.chorusMix * 0.85f + dimTap * p.dimMix * 0.65f;
     right += hypR * p.chorusMix * 0.85f - dimTap * p.dimMix * 0.65f;
+}
+
+void BassFxRack::runTrueChorus (const FxParams& p, float& left, float& right) noexcept
+{
+    if (! p.trueChorusOn || p.trueChorusMix <= 1.0e-4f)
+        return;
+
+    const auto sr = static_cast<float> (sampleRate);
+    trueChorusLfo += std::clamp (p.trueChorusRate, 0.02f, 12.0f) / sr;
+    if (trueChorusLfo >= 1.0f)
+        trueChorusLfo -= 1.0f;
+
+    const float lfoL = std::sin (kTwoPi * trueChorusLfo);
+    const float lfoR = std::cos (kTwoPi * trueChorusLfo);
+    const float depthMs = p.trueChorusDepth * 4.8f;
+    const float d1L = std::max (0.8f, p.trueChorusDelay1Ms + lfoL * depthMs);
+    const float d2L = std::max (0.8f, p.trueChorusDelay2Ms - lfoR * depthMs * 0.85f);
+    const float d1R = std::max (0.8f, p.trueChorusDelay1Ms + lfoR * depthMs);
+    const float d2R = std::max (0.8f, p.trueChorusDelay2Ms - lfoL * depthMs * 0.85f);
+
+    const float fb = std::clamp (p.trueChorusFeedback, 0.0f, 0.85f);
+    trueChorusBuf[static_cast<std::size_t> (trueChorusWrite)] = std::tanh (left + trueChorusFb[0] * fb);
+    trueChorusBuf[static_cast<std::size_t> (kShortBufSize + trueChorusWrite)] =
+        std::tanh (right + trueChorusFb[1] * fb);
+
+    auto readTap = [&] (int ch, float delayMs) -> float
+    {
+        const float dSamp = std::clamp (delayMs * 0.001f * sr, 1.0f, static_cast<float> (kShortBufSize - 4));
+        const float pos = static_cast<float> (trueChorusWrite) - dSamp;
+        const int i0 = static_cast<int> (std::floor (pos));
+        const float frac = pos - static_cast<float> (i0);
+        const auto* buf = trueChorusBuf.data() + static_cast<std::size_t> (ch * kShortBufSize);
+        return buf[static_cast<std::size_t> (i0 & kShortBufMask)] * (1.0f - frac) +
+               buf[static_cast<std::size_t> ((i0 + 1) & kShortBufMask)] * frac;
+    };
+
+    const float lpC = onePoleCoeff (std::clamp (p.trueChorusLpfHz, 400.0f, 18000.0f), sampleRate);
+    const float wetL = trueChorusLp[0].lp (0.5f * (readTap (0, d1L) + readTap (0, d2L)), lpC);
+    const float wetR = trueChorusLp[1].lp (0.5f * (readTap (1, d1R) + readTap (1, d2R)), lpC);
+    trueChorusFb[0] = wetL;
+    trueChorusFb[1] = wetR;
+    trueChorusWrite = (trueChorusWrite + 1) & kShortBufMask;
+
+    left += (wetL - left) * p.trueChorusMix * 0.7f;
+    right += (wetR - right) * p.trueChorusMix * 0.7f;
 }
 
 void BassFxRack::runFlanger (const FxParams& p, float& left, float& right) noexcept
@@ -405,18 +514,31 @@ void BassFxRack::runReverb (const FxParams& p, float& left, float& right) noexce
         preDelayBuf[static_cast<std::size_t> (kShortBufSize + ((preDelayWrite - preSamp) & kShortBufMask))];
     preDelayWrite = (preDelayWrite + 1) & kShortBufMask;
 
-    // 4-Line Hadamard FDN Plate/Hall Reverb (mutually prime delay lengths!)
-    const float sizeScale = 0.45f + p.reverbSize * 1.15f;
-    constexpr float baseMs[4] { 29.7f, 37.1f, 43.3f, 53.9f };
+    // 4-Line Hadamard FDN Plate/Hall Reverb with Chorus Spin Modulation!
+    const float sizeScale = (p.reverbHall ? 0.65f : 0.45f) + p.reverbSize * (p.reverbHall ? 1.45f : 1.15f);
+    constexpr float plateMs[4] { 29.7f, 37.1f, 43.3f, 53.9f };
+    constexpr float hallMs[4] { 41.3f, 52.7f, 67.1f, 83.9f };
+    const auto* baseMs = p.reverbHall ? hallMs : plateMs;
     const float dampC = onePoleCoeff (1200.0f + (1.0f - p.reverbDamp) * 9500.0f, sampleRate);
-    const float fb = 0.25f + p.reverbDecay * 0.67f;
+    const float fb = 0.25f + p.reverbDecay * (p.reverbHall ? 0.70f : 0.67f);
+
+    reverbSpinPhase += (0.15f + p.reverbSpin * 4.5f) / sr;
+    if (reverbSpinPhase >= 1.0f)
+        reverbSpinPhase -= 1.0f;
 
     float d[4];
     for (int i = 0; i < 4; ++i)
     {
-        const int tap = static_cast<int> (
-            std::clamp (baseMs[i] * sizeScale * 0.001f * sr, 8.0f, static_cast<float> (kFdnSize - 8)));
-        const float raw = fdnBuf[static_cast<std::size_t> (i * kFdnSize + ((fdnWrite - tap) & kFdnMask))];
+        const float spinOffset =
+            std::sin (kTwoPi * (reverbSpinPhase + 0.25f * static_cast<float> (i))) * (p.reverbSpinDepth * 1.8f);
+        const float tapF =
+            std::clamp ((baseMs[i] * sizeScale + spinOffset) * 0.001f * sr, 8.0f, static_cast<float> (kFdnSize - 8));
+        const float readPos = static_cast<float> (fdnWrite) - tapF;
+        const int i0 = static_cast<int> (std::floor (readPos));
+        const float frac = readPos - static_cast<float> (i0);
+        const auto* line = fdnBuf.data() + static_cast<std::size_t> (i * kFdnSize);
+        const float raw = line[static_cast<std::size_t> (i0 & kFdnMask)] * (1.0f - frac) +
+                          line[static_cast<std::size_t> ((i0 + 1) & kFdnMask)] * frac;
         d[i] = fdnDamp[static_cast<std::size_t> (i)].lp (raw, dampC);
     }
 
@@ -443,10 +565,15 @@ void BassFxRack::runEq (const FxParams& p, float& left, float& right) noexcept
     if (! p.eqOn)
         return;
 
-    const auto cLo = onePoleCoeff (90.0f, sampleRate);
-    const auto cHi = onePoleCoeff (4500.0f, sampleRate);
-    const auto cMidLo = onePoleCoeff (std::max (80.0f, p.eqMidFreq * 0.65f), sampleRate);
-    const auto cMidHi = onePoleCoeff (std::min (12000.0f, p.eqMidFreq * 1.55f), sampleRate);
+    const float loHz = std::clamp (p.eqLowFreq, 30.0f, 800.0f);
+    const float hiHz = std::clamp (p.eqHighFreq, 1200.0f, 16000.0f);
+    const float qSpan = 1.0f / std::clamp (p.eqMidQ, 0.35f, 4.0f);
+    const auto cLo = onePoleCoeff (loHz, sampleRate);
+    const auto cLo2 = onePoleCoeff (loHz * 1.6f, sampleRate);
+    const auto cHi = onePoleCoeff (hiHz, sampleRate);
+    const auto cHi2 = onePoleCoeff (hiHz * 0.6f, sampleRate);
+    const auto cMidLo = onePoleCoeff (std::max (60.0f, p.eqMidFreq * std::pow (0.65f, qSpan)), sampleRate);
+    const auto cMidHi = onePoleCoeff (std::min (14000.0f, p.eqMidFreq * std::pow (1.55f, qSpan)), sampleRate);
     const auto gLo = dbToGain (p.eqLowDb) - 1.0f;
     const auto gMid = dbToGain (p.eqMidDb) - 1.0f;
     const auto gHi = dbToGain (p.eqHighDb) - 1.0f;
@@ -454,10 +581,29 @@ void BassFxRack::runEq (const FxParams& p, float& left, float& right) noexcept
     auto eqCh = [&] (int ch, float x) -> float
     {
         const auto c = static_cast<std::size_t> (ch);
-        const auto lo = eqLoLp[c].lp (x, cLo);
-        const auto hi = x - eqHiLp[c].lp (x, cHi);
-        const auto mid = eqMidB[c].lp (x, cMidHi) - eqMidA[c].lp (x, cMidLo);
-        return x + lo * gLo + mid * gMid + hi * gHi;
+        float y = x;
+        const auto lo1 = eqLoLp[c].lp (y, cLo);
+        const auto lo2 = eqLoLp2[c].lp (y, cLo2);
+        if (p.eqLowMode == EqBandMode::cut)
+            y = y - lo1; // High-pass cut
+        else if (p.eqLowMode == EqBandMode::peak)
+            y += (lo2 - lo1) * gLo;
+        else
+            y += lo1 * gLo; // Low shelf
+
+        const auto mid = eqMidB[c].lp (y, cMidHi) - eqMidA[c].lp (y, cMidLo);
+        y += mid * gMid;
+
+        const auto hi1 = eqHiLp[c].lp (y, cHi);
+        const auto hi2 = eqHiLp2[c].lp (y, cHi2);
+        if (p.eqHighMode == EqBandMode::cut)
+            y = hi1; // Low-pass cut
+        else if (p.eqHighMode == EqBandMode::peak)
+            y += (hi1 - hi2) * gHi;
+        else
+            y += (y - hi1) * gHi; // High shelf
+
+        return y;
     };
     left = eqCh (0, left);
     right = eqCh (1, right);
@@ -494,6 +640,9 @@ void BassFxRack::processSample (const FxParams& p, double bpm, float& left, floa
                 break;
             case FxSlotId::hyperDimension:
                 runHyperDimension (p, left, right);
+                break;
+            case FxSlotId::trueChorus:
+                runTrueChorus (p, left, right);
                 break;
             case FxSlotId::flanger:
                 runFlanger (p, left, right);
@@ -535,10 +684,32 @@ float BassFxRack::eqResponseDb (const FxParams& p, float freqHz) noexcept
     if (! p.eqOn)
         return 0.0f;
     const float f = std::max (20.0f, freqHz);
-    const float loWeight = 1.0f / std::sqrt (1.0f + std::pow (f / 90.0f, 2.0f));
-    const float hiWeight = (f / 4500.0f) / std::sqrt (1.0f + std::pow (f / 4500.0f, 2.0f));
+    const float loHz = std::clamp (p.eqLowFreq, 30.0f, 800.0f);
+    const float hiHz = std::clamp (p.eqHighFreq, 1200.0f, 16000.0f);
+    float db = 0.0f;
+    if (p.eqLowMode == EqBandMode::cut)
+        db += 20.0f * std::log10 (std::max (0.05f, (f / loHz) / std::sqrt (1.0f + (f / loHz) * (f / loHz))));
+    else if (p.eqLowMode == EqBandMode::peak)
+    {
+        const float d = std::log2 (f / loHz);
+        db += p.eqLowDb * std::exp (-0.5f * d * d * 2.2f);
+    }
+    else
+        db += p.eqLowDb / std::sqrt (1.0f + std::pow (f / loHz, 2.0f));
+
     const float midDist = std::log2 (f / std::max (80.0f, p.eqMidFreq));
-    const float midWeight = std::exp (-0.5f * midDist * midDist * 1.8f);
-    return std::clamp (p.eqLowDb * loWeight + p.eqMidDb * midWeight + p.eqHighDb * hiWeight, -18.0f, 18.0f);
+    db += p.eqMidDb * std::exp (-0.5f * midDist * midDist * (1.8f * std::clamp (p.eqMidQ, 0.35f, 4.0f)));
+
+    if (p.eqHighMode == EqBandMode::cut)
+        db += 20.0f * std::log10 (std::max (0.05f, 1.0f / std::sqrt (1.0f + (f / hiHz) * (f / hiHz))));
+    else if (p.eqHighMode == EqBandMode::peak)
+    {
+        const float d = std::log2 (f / hiHz);
+        db += p.eqHighDb * std::exp (-0.5f * d * d * 2.2f);
+    }
+    else
+        db += p.eqHighDb * ((f / hiHz) / std::sqrt (1.0f + std::pow (f / hiHz, 2.0f)));
+
+    return std::clamp (db, -18.0f, 18.0f);
 }
 } // namespace subforge::dsp

@@ -1,6 +1,7 @@
 #include "dsp/WavetableBank.h"
 
 #include <juce_dsp/juce_dsp.h>
+#include <juce_graphics/juce_graphics.h>
 
 #include <algorithm>
 #include <cmath>
@@ -502,7 +503,8 @@ juce::StringArray WavetableBank::getTableNames() const
     return names;
 }
 
-juce::Result WavetableBank::importWavFile (const juce::File& file, int& outIndex)
+juce::Result WavetableBank::importWavFile (const juce::File& file, int& outIndex, WavetableImportMode mode,
+                                           int fixedFrameSize)
 {
     if (! file.existsAsFile())
         return juce::Result::fail ("File not found: " + file.getFullPathName());
@@ -513,8 +515,9 @@ juce::Result WavetableBank::importWavFile (const juce::File& file, int& outIndex
     if (reader == nullptr)
         return juce::Result::fail ("Unsupported audio file: " + file.getFileName());
 
-    const auto totalSamples = static_cast<int> (std::min<juce::int64> (reader->lengthInSamples, 256LL * kTableSize));
-    if (totalSamples < 64)
+    const auto totalSamples = static_cast<int> (
+        std::min<juce::int64> (reader->lengthInSamples, static_cast<juce::int64> (kMaxFrames) * kTableSize));
+    if (totalSamples < 32)
         return juce::Result::fail ("Audio file is too short to build a wavetable.");
 
     juce::AudioBuffer<float> buf (static_cast<int> (reader->numChannels), totalSamples);
@@ -522,34 +525,135 @@ juce::Result WavetableBank::importWavFile (const juce::File& file, int& outIndex
         return juce::Result::fail ("Could not read audio data.");
 
     const auto* ch = buf.getReadPointer (0);
-    const int numFrames = juce::jlimit (1, 64, std::max (1, totalSamples / kTableSize));
+
+    auto resampleSlice = [&] (int startIdx, int sliceLen, std::array<float, kTableSize>& dst, bool applyWindow)
+    {
+        const int safeLen = std::max (2, sliceLen);
+        for (int i = 0; i < kTableSize; ++i)
+        {
+            const float pos =
+                static_cast<float> (i) / static_cast<float> (kTableSize) * static_cast<float> (safeLen - 1);
+            const int idx0 = std::clamp (startIdx + static_cast<int> (pos), 0, totalSamples - 1);
+            const int idx1 = std::min (totalSamples - 1, idx0 + 1);
+            const float frac = pos - std::floor (pos);
+            float v = ch[idx0] + frac * (ch[idx1] - ch[idx0]);
+            if (applyWindow)
+            {
+                const float fade = static_cast<float> (std::min (i, kTableSize - 1 - i)) / 32.0f;
+                if (fade < 1.0f)
+                    v *= 0.5f - 0.5f * std::cos (std::numbers::pi_v<float> * fade);
+            }
+            dst[static_cast<std::size_t> (i)] = v;
+        }
+        normaliseFrame (dst);
+    };
+
+    int cycleLen = kTableSize;
+    if (mode == WavetableImportMode::fixedFrameSize)
+    {
+        cycleLen = juce::jlimit (32, kTableSize * 2, fixedFrameSize);
+    }
+    else if (mode == WavetableImportMode::fftPitchTracked)
+    {
+        // Estimate fundamental cycle length via normalized autocorrelation in [32..2048] samples
+        const int searchLen = std::min (totalSamples, 4096);
+        const int maxLag = std::min (kTableSize, searchLen / 2);
+        int bestLag = std::min (512, maxLag);
+        double bestCorr = -1.0e9;
+        for (int lag = 32; lag <= maxLag; ++lag)
+        {
+            double corr = 0.0;
+            const int n = searchLen - lag;
+            for (int i = 0; i < n; i += 2)
+                corr += static_cast<double> (ch[i]) * static_cast<double> (ch[i + lag]);
+            corr /= static_cast<double> (std::max (1, n));
+            if (corr > bestCorr)
+            {
+                bestCorr = corr;
+                bestLag = lag;
+            }
+        }
+        cycleLen = juce::jlimit (32, kTableSize, bestLag);
+    }
+
+    std::vector<std::array<float, kTableSize>> frames;
+    if (mode == WavetableImportMode::crossfade256)
+    {
+        const int numFrames = juce::jlimit (1, kMaxFrames, std::max (1, totalSamples / 512));
+        frames.resize (static_cast<std::size_t> (numFrames));
+        const int sliceLen = std::min (kTableSize, std::max (64, totalSamples / std::max (1, numFrames)));
+        for (int f = 0; f < numFrames; ++f)
+        {
+            const int maxStart = std::max (0, totalSamples - sliceLen);
+            const int start = numFrames > 1 ? (f * maxStart) / (numFrames - 1) : 0;
+            resampleSlice (start, sliceLen, frames[static_cast<std::size_t> (f)], true);
+        }
+    }
+    else
+    {
+        const int numFrames = juce::jlimit (1, kMaxFrames, std::max (1, totalSamples / cycleLen));
+        frames.resize (static_cast<std::size_t> (numFrames));
+        for (int f = 0; f < numFrames; ++f)
+        {
+            const int start = std::min (std::max (0, totalSamples - 2), f * cycleLen);
+            const int avail = std::min (cycleLen, totalSamples - start);
+            if (avail == kTableSize)
+            {
+                auto& dst = frames[static_cast<std::size_t> (f)];
+                for (int i = 0; i < kTableSize; ++i)
+                    dst[static_cast<std::size_t> (i)] = ch[start + i];
+                normaliseFrame (dst);
+            }
+            else
+            {
+                resampleSlice (start, avail, frames[static_cast<std::size_t> (f)],
+                               mode == WavetableImportMode::fftPitchTracked);
+            }
+        }
+    }
+
+    auto wt = buildFromFrames (file.getFileNameWithoutExtension(), "User", frames);
+    outIndex = addOrReplaceCustomTable (std::move (wt));
+    return juce::Result::ok();
+}
+
+juce::Result WavetableBank::importImageFile (const juce::File& file, int& outIndex)
+{
+    if (! file.existsAsFile())
+        return juce::Result::fail ("Image file not found: " + file.getFullPathName());
+
+    const auto img = juce::ImageFileFormat::loadFrom (file);
+    if (! img.isValid() || img.getWidth() < 4 || img.getHeight() < 1)
+        return juce::Result::fail ("Unsupported or invalid image file: " + file.getFileName());
+
+    const int numFrames = juce::jlimit (1, kMaxFrames, img.getHeight());
+    const int imgW = img.getWidth();
+    const int imgH = img.getHeight();
     std::vector<std::array<float, kTableSize>> frames (static_cast<std::size_t> (numFrames));
+
+    // Serum PNG import: each row encodes harmonic amplitudes (left = low harmonics, right = high harmonics)
+    constexpr int maxHarm = 64;
     for (int f = 0; f < numFrames; ++f)
     {
+        const int y = std::clamp ((f * imgH) / std::max (1, numFrames), 0, imgH - 1);
         auto& dst = frames[static_cast<std::size_t> (f)];
-        if (totalSamples >= numFrames * kTableSize)
+        dst.fill (0.0f);
+        for (int h = 1; h <= maxHarm; ++h)
         {
-            const auto offset = f * kTableSize;
+            const int x = std::clamp (((h - 1) * imgW) / maxHarm, 0, imgW - 1);
+            const auto px = img.getPixelAt (x, y);
+            const float mag = px.getPerceivedBrightness() / std::sqrt (static_cast<float> (h));
+            if (mag < 0.01f)
+                continue;
+            const float phase = px.getHue() * kTwoPi;
+            const float step = kTwoPi * static_cast<float> (h) / static_cast<float> (kTableSize);
             for (int i = 0; i < kTableSize; ++i)
-                dst[static_cast<std::size_t> (i)] = ch[offset + i];
-        }
-        else
-        {
-            // Resample single-cycle / short audio cleanly to 2048 samples.
-            for (int i = 0; i < kTableSize; ++i)
-            {
-                const auto pos =
-                    static_cast<float> (i) / static_cast<float> (kTableSize) * static_cast<float> (totalSamples - 1);
-                const auto idx = static_cast<int> (pos);
-                const auto frac = pos - static_cast<float> (idx);
-                dst[static_cast<std::size_t> (i)] =
-                    ch[idx] + frac * (ch[std::min (totalSamples - 1, idx + 1)] - ch[idx]);
-            }
+                dst[static_cast<std::size_t> (i)] += mag * std::sin (step * static_cast<float> (i) + phase);
         }
         normaliseFrame (dst);
     }
 
-    auto wt = buildFromFrames (file.getFileNameWithoutExtension(), "User", frames);
+    auto wt = buildFromFrames (file.getFileNameWithoutExtension() + " (IMG)", "User", frames);
     outIndex = addOrReplaceCustomTable (std::move (wt));
     return juce::Result::ok();
 }

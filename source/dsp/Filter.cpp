@@ -48,6 +48,10 @@ void BassFilter::reset() noexcept
         stage3[c].reset();
         stage4[c].reset();
         onePoleState[c] = 0.0f;
+        onePoleState2[c] = 0.0f;
+        shPhase[c] = 0.0f;
+        shHold[c] = 0.0f;
+        rmPhase[c] = 0.0f;
         combWrite[c] = 0;
         combDamp[c] = 0.0f;
     }
@@ -276,6 +280,210 @@ float BassFilter::processChannel (int ch, const FilterParams& p, float x, float 
             out = (aBp * 1.15f + bBp * (talk ? 1.35f : 0.95f) + cBp * 0.70f + driven * (talk ? 0.06f : 0.15f));
             break;
         }
+        // --- Serum 1 Extended Analog, Multi-Mode & Creative Filters (24..49) ---
+        case FilterType::mgLow6:
+        {
+            const auto a = 1.0f - std::exp (-2.0f * kPi * fc / sr);
+            const auto fb = std::tanh (onePoleState[c] * (0.25f + res * 0.55f));
+            onePoleState[c] +=
+                a * (std::tanh ((driven - fb * res * 0.35f) * (1.1f + p.drive * 1.2f)) - onePoleState[c]);
+            out = onePoleState[c] * 1.08f;
+            break;
+        }
+        case FilterType::mgLow12:
+        {
+            const auto kMg = 2.0f - 1.90f * res;
+            const auto fb = std::tanh (stage1[c].ic2 * (0.35f + res * 0.85f));
+            stage1[c].process (std::tanh ((driven - fb * 0.25f) * (1.15f + p.drive * 1.6f)), g, kMg, lp1, bp1, hp1);
+            out = lp1 * 1.12f;
+            break;
+        }
+        case FilterType::mgLow18:
+        {
+            const auto a = 1.0f - std::exp (-2.0f * kPi * fc / sr);
+            const auto kMg = 2.0f - 1.88f * res;
+            const auto fb = std::tanh (onePoleState[c] * (0.35f + res * 0.9f));
+            stage1[c].process (std::tanh ((driven - fb * 0.30f) * (1.15f + p.drive * 1.8f)), g, kMg, lp1, bp1, hp1);
+            onePoleState[c] += a * (std::tanh (lp1 * 1.2f) - onePoleState[c]);
+            out = onePoleState[c] * 1.15f;
+            break;
+        }
+        case FilterType::mgLow24:
+        {
+            const auto kMg = 2.0f - 1.86f * res;
+            const auto fb = std::tanh (stage2[c].ic2 * (0.45f + res * 1.05f));
+            stage1[c].process (std::tanh ((driven - fb * 0.42f) * (1.20f + p.drive * 2.0f)), g, kMg, lp1, bp1, hp1);
+            stage2[c].process (std::tanh (lp1 * 1.25f), g, kMg, lp2, bp2, hp2);
+            out = lp2 * 1.18f;
+            break;
+        }
+        case FilterType::frenchLp:
+        {
+            // Warm French 12 dB resonant lowpass with subtle mid saturation
+            const auto kFr = 2.0f - 1.92f * res;
+            stage1[c].process (driven, g, kFr, lp1, bp1, hp1);
+            out = std::tanh ((lp1 + bp1 * res * 0.22f) * (1.15f + p.drive * 1.5f));
+            break;
+        }
+        case FilterType::germanLp:
+        {
+            // Punchy German 24 dB ladder with crisp high-resonance bite
+            const auto kGe = 2.0f - 1.88f * res;
+            stage1[c].process (driven, g * 1.04f, kGe, lp1, bp1, hp1);
+            stage2[c].process (std::tanh (lp1 * 1.15f), g * 0.96f, kGe, lp2, bp2, hp2);
+            out = lp2 + bp2 * (0.18f * res);
+            break;
+        }
+        case FilterType::lh12:
+        case FilterType::lh24:
+        case FilterType::lpBp12:
+        case FilterType::lpNotch12:
+        case FilterType::lpPeak12:
+        case FilterType::hpBp12:
+        case FilterType::hpNotch12:
+        case FilterType::hpPeak12:
+        case FilterType::bpNotch12:
+        case FilterType::bpPeak12:
+        {
+            // Serum Multi-Mode dual-stage filters: stage 1 at cutoff, stage 2 offset by Morph (-2..+2 oct)!
+            const auto fc2 = std::clamp (fc * std::pow (2.0f, (p.morph - 0.5f) * 4.0f), 25.0f, sr * 0.44f);
+            const auto g2 = std::tan (kPi * fc2 / sr);
+            const auto kM = 2.0f - 1.85f * res;
+            stage1[c].process (driven, g, kM, lp1, bp1, hp1);
+
+            float s1Out = lp1;
+            if (p.type == FilterType::hpBp12 || p.type == FilterType::hpNotch12 || p.type == FilterType::hpPeak12)
+                s1Out = hp1;
+            else if (p.type == FilterType::bpNotch12 || p.type == FilterType::bpPeak12)
+                s1Out = bp1;
+            else if (p.type == FilterType::lh24)
+            {
+                stage3[c].process (lp1, g, kM, lp3, bp3, hp3);
+                s1Out = lp3;
+            }
+
+            stage2[c].process (s1Out, g2, kM, lp2, bp2, hp2);
+            if (p.type == FilterType::lh12)
+                out = hp2;
+            else if (p.type == FilterType::lh24)
+            {
+                stage4[c].process (hp2, g2, kM, lp4, bp4, hp4);
+                out = hp4;
+            }
+            else if (p.type == FilterType::lpBp12 || p.type == FilterType::hpBp12)
+                out = bp2;
+            else if (p.type == FilterType::lpNotch12 || p.type == FilterType::hpNotch12 ||
+                     p.type == FilterType::bpNotch12)
+                out = lp2 + hp2;
+            else
+                out = s1Out + bp2 * (1.5f + res * 2.5f);
+            break;
+        }
+        case FilterType::allpass:
+        case FilterType::allpass4:
+        {
+            const auto kAp = 1.8f - 1.55f * res;
+            stage1[c].process (driven, g, kAp, lp1, bp1, hp1);
+            float y = lp1 - kAp * bp1 + hp1;
+            if (p.type == FilterType::allpass4)
+            {
+                stage2[c].process (y, g, kAp, lp2, bp2, hp2);
+                y = lp2 - kAp * bp2 + hp2;
+                stage3[c].process (y, std::tan (kPi * std::clamp (fc * 1.3f, 25.0f, sr * 0.44f) / sr), kAp, lp3, bp3,
+                                   hp3);
+                y = lp3 - kAp * bp3 + hp3;
+                stage4[c].process (y, std::tan (kPi * std::clamp (fc * 1.7f, 25.0f, sr * 0.44f) / sr), kAp, lp4, bp4,
+                                   hp4);
+                y = lp4 - kAp * bp4 + hp4;
+            }
+            out = y;
+            break;
+        }
+        case FilterType::combL6:
+        case FilterType::combH6:
+        case FilterType::flangeL6:
+        {
+            const bool isFlange = p.type == FilterType::flangeL6;
+            const bool isHp = p.type == FilterType::combH6;
+            const float mul = isFlange ? 0.5f : 1.0f;
+            const auto delaySamples =
+                std::clamp ((sr / std::max (25.0f, fc)) * mul, 2.0f, static_cast<float> (kCombBufSize - 4));
+            const auto readPos = static_cast<float> (combWrite[c]) - delaySamples;
+            const auto i0 = static_cast<int> (std::floor (readPos));
+            const auto frac = readPos - static_cast<float> (i0);
+            auto* chBuf = combBuf.data() + c * static_cast<std::size_t> (kCombBufSize);
+            const auto s0 = chBuf[static_cast<std::size_t> (i0 & kCombMask)];
+            const auto s1 = chBuf[static_cast<std::size_t> ((i0 + 1) & kCombMask)];
+            const auto delayed = s0 + frac * (s1 - s0);
+
+            const auto filtC = 1.0f - std::exp (-2.0f * kPi * (120.0f + p.morph * 9000.0f) / sr);
+            combDamp[c] += filtC * (delayed - combDamp[c]);
+            const auto fbSig = isHp ? (delayed - combDamp[c]) : combDamp[c];
+            const auto sign = isHp ? -1.0f : 1.0f;
+            const auto fb = sign * (0.18f + res * 0.78f);
+            const auto writeVal = std::tanh (driven + fbSig * fb);
+            chBuf[static_cast<std::size_t> (combWrite[c])] = writeVal;
+            combWrite[c] = (combWrite[c] + 1) & kCombMask;
+            out = isFlange ? 0.5f * (driven + fbSig) : writeVal;
+            break;
+        }
+        case FilterType::highNotch:
+        {
+            // Serum High Notch: HP + steep resonant notch at morph-shifted frequency
+            const auto fc2 = std::clamp (fc * (0.7f + p.morph * 2.5f), 25.0f, sr * 0.44f);
+            const auto kN = 2.0f - 1.85f * res;
+            stage1[c].process (driven, g, kN, lp1, bp1, hp1);
+            stage2[c].process (hp1, std::tan (kPi * fc2 / sr), kN, lp2, bp2, hp2);
+            out = lp2 + hp2;
+            break;
+        }
+        case FilterType::bandPeak:
+        {
+            // Serum Band Peak: BP with strong resonant morph peak boost
+            const auto fc2 = std::clamp (fc * (0.6f + p.morph * 2.4f), 25.0f, sr * 0.44f);
+            stage1[c].process (driven, g, k, lp1, bp1, hp1);
+            stage2[c].process (bp1, std::tan (kPi * fc2 / sr), 2.0f - 1.9f * res, lp2, bp2, hp2);
+            out = bp1 + bp2 * (1.2f + res * 2.0f);
+            break;
+        }
+        case FilterType::sampleHold:
+        {
+            // Serum Sample & Hold Filter: clocks S&H at cutoff frequency + morph smooth!
+            shPhase[c] += fc / sr;
+            if (shPhase[c] >= 1.0f)
+            {
+                shPhase[c] -= std::floor (shPhase[c]);
+                shHold[c] = driven;
+            }
+            const auto smoothC = 1.0f - std::exp (-2.0f * kPi * (fc * (0.5f + p.morph * 2.0f)) / sr);
+            onePoleState2[c] += smoothC * (shHold[c] - onePoleState2[c]);
+            out = shHold[c] * (1.0f - p.morph * 0.65f) + onePoleState2[c] * (p.morph * 0.65f);
+            break;
+        }
+        case FilterType::ringMod:
+        {
+            // Serum Ring-Mod Filter: internal sine carrier tuned to cutoff frequency!
+            rmPhase[c] += fc / sr;
+            if (rmPhase[c] >= 1.0f)
+                rmPhase[c] -= std::floor (rmPhase[c]);
+            const float carrier = std::sin (2.0f * kPi * rmPhase[c] + p.morph * kPi);
+            out = driven * (1.0f - res * 0.5f) + (driven * carrier) * (0.5f + res * 0.9f);
+            break;
+        }
+        case FilterType::phaser6:
+        {
+            const auto kAp = 1.65f - 1.40f * res;
+            stage1[c].process (driven, g, kAp, lp1, bp1, hp1);
+            const auto ap1 = lp1 - kAp * bp1 + hp1;
+            stage2[c].process (ap1, std::tan (kPi * std::clamp (fc * 1.55f, 25.0f, sr * 0.44f) / sr), kAp, lp2, bp2,
+                               hp2);
+            const auto ap2 = lp2 - kAp * bp2 + hp2;
+            stage3[c].process (ap2, std::tan (kPi * std::clamp (fc * 2.35f, 25.0f, sr * 0.44f) / sr), kAp, lp3, bp3,
+                               hp3);
+            const auto ap3 = lp3 - kAp * bp3 + hp3;
+            out = 0.5f * (driven + ap3);
+            break;
+        }
         case FilterType::count:
             break;
     }
@@ -422,6 +630,97 @@ float BassFilter::responseDb (const FilterParams& p, float freqHz) noexcept
             const auto qf = 2.5f + res * 7.0f;
             mag =
                 0.12f + 1.1f * svfMag (f / c1, qf, 2) + 1.0f * svfMag (f / c2, qf, 2) + 0.65f * svfMag (f / c3, qf, 2);
+            break;
+        }
+        case FilterType::mgLow6:
+            mag = 1.0f / std::sqrt (1.0f + r * r) * (1.0f + 0.15f * res);
+            break;
+        case FilterType::mgLow12:
+        case FilterType::frenchLp:
+            mag = svfMag (r, q * 0.95f, 0);
+            break;
+        case FilterType::mgLow18:
+            mag = svfMag (r, q * 0.88f, 0) / std::sqrt (1.0f + r * r);
+            break;
+        case FilterType::mgLow24:
+        case FilterType::germanLp:
+            mag = svfMag (r, q * 0.82f, 0) * svfMag (r, q * 0.82f, 0);
+            break;
+        case FilterType::lh12:
+        case FilterType::lh24:
+        case FilterType::lpBp12:
+        case FilterType::lpNotch12:
+        case FilterType::lpPeak12:
+        case FilterType::hpBp12:
+        case FilterType::hpNotch12:
+        case FilterType::hpPeak12:
+        case FilterType::bpNotch12:
+        case FilterType::bpPeak12:
+        {
+            const auto fc2 = std::max (20.0f, fc * std::pow (2.0f, (p.morph - 0.5f) * 4.0f));
+            const auto r2 = f / fc2;
+            float m1 = svfMag (r, q * 0.85f, 0);
+            if (p.type == FilterType::hpBp12 || p.type == FilterType::hpNotch12 || p.type == FilterType::hpPeak12)
+                m1 = svfMag (r, q * 0.85f, 1);
+            else if (p.type == FilterType::bpNotch12 || p.type == FilterType::bpPeak12)
+                m1 = svfMag (r, q * 0.85f, 2);
+            else if (p.type == FilterType::lh24)
+                m1 *= m1;
+
+            float m2 = 1.0f;
+            if (p.type == FilterType::lh12)
+                m2 = svfMag (r2, q * 0.85f, 1);
+            else if (p.type == FilterType::lh24)
+                m2 = svfMag (r2, q * 0.85f, 1) * svfMag (r2, q * 0.85f, 1);
+            else if (p.type == FilterType::lpBp12 || p.type == FilterType::hpBp12)
+                m2 = svfMag (r2, q * 0.85f, 2);
+            else if (p.type == FilterType::lpNotch12 || p.type == FilterType::hpNotch12 ||
+                     p.type == FilterType::bpNotch12)
+                m2 = svfMag (r2, q * 0.85f, 3);
+            else
+                m2 = 1.0f + (1.2f + res * 2.0f) * svfMag (r2, q * 0.85f, 2);
+            mag = m1 * m2;
+            break;
+        }
+        case FilterType::allpass:
+        case FilterType::allpass4:
+            mag = 1.0f + 0.12f * res * std::sin (2.0f * kPi * std::log2 (std::max (0.05f, r)));
+            break;
+        case FilterType::combL6:
+        case FilterType::combH6:
+        case FilterType::flangeL6:
+        {
+            const auto sign = p.type == FilterType::combH6 ? -1.0f : 1.0f;
+            const auto fb = sign * (0.18f + res * 0.72f);
+            const auto angle = 2.0f * kPi * (f / fc);
+            const auto den = std::sqrt (1.0f + fb * fb - 2.0f * fb * std::cos (angle));
+            mag = 1.0f / std::max (0.14f, den);
+            break;
+        }
+        case FilterType::highNotch:
+        {
+            const auto fc2 = std::max (20.0f, fc * (0.7f + p.morph * 2.5f));
+            mag = svfMag (r, q * 0.85f, 1) * svfMag (f / fc2, q * 0.85f, 3);
+            break;
+        }
+        case FilterType::bandPeak:
+        {
+            const auto fc2 = std::max (20.0f, fc * (0.6f + p.morph * 2.4f));
+            mag = svfMag (r, q * 0.85f, 2) * (1.0f + (1.0f + res * 1.8f) * svfMag (f / fc2, q * 0.85f, 2));
+            break;
+        }
+        case FilterType::sampleHold:
+            mag = 1.0f / std::sqrt (1.0f + std::pow (r / (0.6f + p.morph * 1.6f), 2.0f));
+            break;
+        case FilterType::ringMod:
+            mag = 0.75f + 0.45f * svfMag (r, 2.0f + res * 4.0f, 2);
+            break;
+        case FilterType::phaser6:
+        {
+            const auto n1 = svfMag (r, 1.5f + res * 4.0f, 3);
+            const auto n2 = svfMag (f / (fc * 1.55f), 1.5f + res * 4.0f, 3);
+            const auto n3 = svfMag (f / (fc * 2.35f), 1.5f + res * 4.0f, 3);
+            mag = 0.35f + 0.65f * n1 * n2 * n3;
             break;
         }
         case FilterType::count:

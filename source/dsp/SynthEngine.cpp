@@ -7,7 +7,7 @@ namespace subforge::dsp
 {
 namespace
 {
-inline float midiToHz (float midiNote) noexcept
+inline float midiToHz12Tet (float midiNote) noexcept
 {
     return 440.0f * std::pow (2.0f, (midiNote - 69.0f) / 12.0f);
 }
@@ -23,11 +23,164 @@ inline float nextRand (std::uint32_t& s) noexcept
 }
 } // namespace
 
+// =====================================================================================================================
+TuningTable TuningTable::make12Tet() noexcept
+{
+    TuningTable t;
+    t.name = "12-TET";
+    for (int n = 0; n < 128; ++n)
+        t.noteHz[static_cast<std::size_t> (n)] = midiToHz12Tet (static_cast<float> (n));
+    return t;
+}
+
+float TuningTable::midiNoteToHz (float midiNote) const noexcept
+{
+    if (midiNote <= 0.0f)
+        return noteHz[0] * std::pow (2.0f, midiNote / 12.0f);
+    if (midiNote >= 127.0f)
+        return noteHz[127] * std::pow (2.0f, (midiNote - 127.0f) / 12.0f);
+    const int n0 = static_cast<int> (midiNote);
+    const int n1 = std::min (127, n0 + 1);
+    const float frac = midiNote - static_cast<float> (n0);
+    const float f0 = noteHz[static_cast<std::size_t> (n0)];
+    const float f1 = noteHz[static_cast<std::size_t> (n1)];
+    if (f0 <= 0.0f || f1 <= 0.0f)
+        return midiToHz12Tet (midiNote);
+    return f0 * std::pow (f1 / f0, frac);
+}
+
+bool TuningTable::parseScala (const juce::String& sclText, const juce::String& tuningName, TuningTable& out)
+{
+    juce::StringArray lines;
+    lines.addLines (sclText);
+    juce::StringArray nonComments;
+    for (const auto& raw : lines)
+    {
+        const auto trimmed = raw.trim();
+        if (trimmed.isEmpty() || trimmed.startsWithChar ('!'))
+            continue;
+        nonComments.add (trimmed);
+    }
+    if (nonComments.size() < 3)
+        return false;
+
+    const int count = nonComments[1].getIntValue();
+    if (count <= 0 || count > 128 || nonComments.size() < 2 + count)
+        return false;
+
+    std::vector<double> cents;
+    cents.reserve (static_cast<std::size_t> (count));
+    for (int i = 0; i < count; ++i)
+    {
+        const auto tok = nonComments[2 + i]
+                             .upToFirstOccurrenceOf (" ", false, false)
+                             .upToFirstOccurrenceOf ("\t", false, false)
+                             .trim();
+        if (tok.isEmpty())
+            return false;
+        double c = 0.0;
+        if (tok.containsChar ('.'))
+        {
+            c = tok.getDoubleValue();
+        }
+        else if (tok.containsChar ('/'))
+        {
+            const double num = tok.upToFirstOccurrenceOf ("/", false, false).getDoubleValue();
+            const double den = tok.fromFirstOccurrenceOf ("/", false, false).getDoubleValue();
+            if (num <= 0.0 || den <= 0.0)
+                return false;
+            c = 1200.0 * std::log2 (num / den);
+        }
+        else
+        {
+            const double ratio = tok.getDoubleValue();
+            if (ratio <= 0.0)
+                return false;
+            c = 1200.0 * std::log2 (ratio);
+        }
+        cents.push_back (c);
+    }
+
+    const double periodCents = cents.back();
+    if (periodCents <= 1.0)
+        return false;
+
+    TuningTable t;
+    t.name = tuningName.isNotEmpty() ? tuningName : nonComments[0];
+    constexpr int rootNote = 60; // Middle C4 = 261.625565 Hz
+    const double rootHz = static_cast<double> (midiToHz12Tet (static_cast<float> (rootNote)));
+    for (int n = 0; n < 128; ++n)
+    {
+        const int rel = n - rootNote;
+        int oct = rel / count;
+        int deg = rel % count;
+        if (deg < 0)
+        {
+            deg += count;
+            --oct;
+        }
+        const double degCents = deg == 0 ? 0.0 : cents[static_cast<std::size_t> (deg - 1)];
+        const double totalCents = static_cast<double> (oct) * periodCents + degCents;
+        t.noteHz[static_cast<std::size_t> (n)] =
+            static_cast<float> (std::clamp (rootHz * std::pow (2.0, totalCents / 1200.0), 4.0, 24000.0));
+    }
+    out = t;
+    return true;
+}
+
+bool TuningTable::parseTun (const juce::String& tunText, const juce::String& tuningName, TuningTable& out)
+{
+    TuningTable t = make12Tet();
+    t.name = tuningName.isNotEmpty() ? tuningName : "Custom TUN";
+
+    juce::StringArray lines;
+    lines.addLines (tunText);
+    bool inTuning = false;
+    bool inExact = false;
+    int parsedCount = 0;
+
+    for (const auto& raw : lines)
+    {
+        const auto line = raw.trim();
+        if (line.isEmpty() || line.startsWithChar (';'))
+            continue;
+        if (line.startsWithChar ('['))
+        {
+            const auto sec = line.toLowerCase();
+            inTuning = sec.contains ("[tuning]");
+            inExact = sec.contains ("[exact tuning]");
+            continue;
+        }
+        if ((inTuning || inExact) && line.startsWithIgnoreCase ("note "))
+        {
+            const auto eq = line.indexOfChar ('=');
+            if (eq > 5)
+            {
+                const int noteIdx = line.substring (5, eq).trim().getIntValue();
+                const double centsVal = line.substring (eq + 1).trim().getDoubleValue();
+                if (noteIdx >= 0 && noteIdx < 128)
+                {
+                    // AnaMark .tun note cents are relative to C-1 (8.1757989156 Hz)
+                    const double hz = 8.175798915643707 * std::pow (2.0, centsVal / 1200.0);
+                    t.noteHz[static_cast<std::size_t> (noteIdx)] = static_cast<float> (std::clamp (hz, 4.0, 24000.0));
+                    ++parsedCount;
+                }
+            }
+        }
+    }
+
+    if (parsedCount < 12)
+        return false;
+    out = t;
+    return true;
+}
+
 SynthEngine::SynthEngine()
 {
-    const std::array<LfoShapePreset, kNumLfos> defaults { LfoShapePreset::wobble, LfoShapePreset::sawDown,
-                                                          LfoShapePreset::pluck,  LfoShapePreset::neuroGate,
-                                                          LfoShapePreset::sine,   LfoShapePreset::stepBass };
+    const std::array<LfoShapePreset, kNumLfos> defaults { LfoShapePreset::wobble,   LfoShapePreset::sawDown,
+                                                          LfoShapePreset::pluck,    LfoShapePreset::neuroGate,
+                                                          LfoShapePreset::sine,     LfoShapePreset::stepBass,
+                                                          LfoShapePreset::triangle, LfoShapePreset::sawUp };
     for (int i = 0; i < kNumLfos; ++i)
     {
         const auto shape = LfoShape::makePreset (defaults[static_cast<std::size_t> (i)]);
@@ -36,11 +189,12 @@ SynthEngine::SynthEngine()
         lfoPhases[static_cast<std::size_t> (i)].store (0.0f, std::memory_order_relaxed);
     }
 
-    const std::array<FxSlotId, kNumFxSlots> defOrder { FxSlotId::distortion, FxSlotId::ott,    FxSlotId::hyperDimension,
-                                                       FxSlotId::flanger,    FxSlotId::phaser, FxSlotId::delay,
-                                                       FxSlotId::reverb,     FxSlotId::eq,     FxSlotId::fxFilter };
+    const auto defOrder = FxParams {}.order;
     fxOrders[0] = defOrder;
     fxOrders[1] = defOrder;
+
+    tuningTables[0] = TuningTable::make12Tet();
+    tuningTables[1] = TuningTable::make12Tet();
 
     for (auto& s : scopeRing)
         s.store (0.0f, std::memory_order_relaxed);
@@ -159,6 +313,159 @@ std::array<FxSlotId, kNumFxSlots> SynthEngine::getFxOrder() const
     return fxOrders[static_cast<std::size_t> (activeFxOrderBuf.load (std::memory_order_acquire))];
 }
 
+bool SynthEngine::loadScalaText (const juce::String& sclText, const juce::String& name)
+{
+    TuningTable parsed;
+    if (! TuningTable::parseScala (sclText, name, parsed))
+        return false;
+    const auto cur = activeTuningBuf.load (std::memory_order_relaxed);
+    const auto next = 1 - cur;
+    tuningTables[static_cast<std::size_t> (next)] = std::move (parsed);
+    activeTuningBuf.store (next, std::memory_order_release);
+    return true;
+}
+
+bool SynthEngine::loadScalaFile (const juce::File& file)
+{
+    if (! file.existsAsFile())
+        return false;
+    return loadScalaText (file.loadFileAsString(), file.getFileNameWithoutExtension());
+}
+
+bool SynthEngine::loadTunText (const juce::String& tunText, const juce::String& name)
+{
+    TuningTable parsed;
+    if (! TuningTable::parseTun (tunText, name, parsed))
+        return false;
+    const auto cur = activeTuningBuf.load (std::memory_order_relaxed);
+    const auto next = 1 - cur;
+    tuningTables[static_cast<std::size_t> (next)] = std::move (parsed);
+    activeTuningBuf.store (next, std::memory_order_release);
+    return true;
+}
+
+bool SynthEngine::loadTunFile (const juce::File& file)
+{
+    if (! file.existsAsFile())
+        return false;
+    return loadTunText (file.loadFileAsString(), file.getFileNameWithoutExtension());
+}
+
+void SynthEngine::resetTuningTo12Tet()
+{
+    const auto cur = activeTuningBuf.load (std::memory_order_relaxed);
+    const auto next = 1 - cur;
+    tuningTables[static_cast<std::size_t> (next)] = TuningTable::make12Tet();
+    activeTuningBuf.store (next, std::memory_order_release);
+}
+
+juce::String SynthEngine::getTuningName() const
+{
+    return tuningTables[static_cast<std::size_t> (activeTuningBuf.load (std::memory_order_acquire))].name;
+}
+
+float SynthEngine::noteToHz (float midiNote) const noexcept
+{
+    return tuningTables[static_cast<std::size_t> (activeTuningBuf.load (std::memory_order_acquire))].midiNoteToHz (
+        midiNote);
+}
+
+WavetablePtr SynthEngine::resampleToWavetable (const SynthParams& params, double bpm, const juce::String& name,
+                                               int midiNote, int numFrames) const
+{
+    const int nFrames = juce::jlimit (4, kMaxFrames, numFrames);
+    const int note = juce::jlimit (24, 72, midiNote);
+    const float targetHz = noteToHz (static_cast<float> (note));
+    // Choose a clean sample rate so 1 cycle = exact integer samples, then resample each cycle to 2048!
+    constexpr double sr = 48000.0;
+    const double cycleSamples = std::max (32.0, sr / static_cast<double> (std::max (20.0f, targetHz)));
+
+    auto offline = std::make_unique<SynthEngine>();
+    for (int l = 0; l < kNumLfos; ++l)
+        offline->setLfoShape (l, getLfoShape (l));
+    offline->setFxOrder (getFxOrder());
+    offline->setNoiseSample (getNoiseSample());
+    offline->getModMatrix().fromValueTree (modMatrix.toValueTree());
+    offline->tuningTables[0] =
+        tuningTables[static_cast<std::size_t> (activeTuningBuf.load (std::memory_order_acquire))];
+    offline->tuningTables[1] = offline->tuningTables[0];
+    offline->activeTuningBuf.store (0, std::memory_order_release);
+    // Copy custom user wavetables beyond factory bank
+    for (int t = 24; t < bank.getNumTables(); ++t)
+        offline->getWavetableBank().addOrReplaceCustomTable (bank.getTable (t));
+
+    SynthParams renderP = params;
+    renderP.oversampling = 0; // fast deterministic offline capture
+    renderP.monoMode = true;
+
+    constexpr int blockSize = 512;
+    offline->prepare (sr, blockSize);
+
+    // Render ~1.5 seconds of audio (72000 samples) to capture envelopes/LFO movement cleanly across frames
+    const int totalSamples =
+        std::max (static_cast<int> (std::ceil (cycleSamples * static_cast<double> (nFrames))) + 2048,
+                  static_cast<int> (sr * 1.5));
+    std::vector<float> monoCapture;
+    monoCapture.reserve (static_cast<std::size_t> (totalSamples));
+
+    juce::AudioBuffer<float> buf (2, blockSize);
+    juce::MidiBuffer midi;
+    for (int pos = 0; pos < totalSamples; pos += blockSize)
+    {
+        buf.clear();
+        midi.clear();
+        if (pos == 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, note, 0.95f), 0);
+        offline->renderBlock (buf, midi, renderP, bpm);
+        const auto* l = buf.getReadPointer (0);
+        const auto* r = buf.getReadPointer (1);
+        for (int i = 0; i < blockSize; ++i)
+            monoCapture.push_back (0.5f * (l[i] + r[i]));
+    }
+
+    const int capLen = static_cast<int> (monoCapture.size());
+    const int skipLead = std::min (256, capLen / 8);
+    const int usableSpan =
+        std::max (static_cast<int> (cycleSamples) + 2, capLen - skipLead - static_cast<int> (cycleSamples) - 2);
+
+    std::vector<std::array<float, kTableSize>> frames (static_cast<std::size_t> (nFrames));
+    for (int f = 0; f < nFrames; ++f)
+    {
+        const double startPos = static_cast<double> (skipLead) +
+                                (nFrames > 1 ? (static_cast<double> (f) / static_cast<double> (nFrames - 1)) *
+                                                   static_cast<double> (usableSpan)
+                                             : 0.0);
+        auto& dst = frames[static_cast<std::size_t> (f)];
+        double mean = 0.0;
+        for (int i = 0; i < kTableSize; ++i)
+        {
+            const double sp = startPos + (static_cast<double> (i) / static_cast<double> (kTableSize)) * cycleSamples;
+            const int i0 = std::clamp (static_cast<int> (sp), 0, capLen - 1);
+            const int i1 = std::min (capLen - 1, i0 + 1);
+            const float frac = static_cast<float> (sp - std::floor (sp));
+            const float v = monoCapture[static_cast<std::size_t> (i0)] * (1.0f - frac) +
+                            monoCapture[static_cast<std::size_t> (i1)] * frac;
+            dst[static_cast<std::size_t> (i)] = v;
+            mean += static_cast<double> (v);
+        }
+        mean /= static_cast<double> (kTableSize);
+        float peak = 0.0f;
+        for (float& v : dst)
+        {
+            v -= static_cast<float> (mean);
+            peak = std::max (peak, std::abs (v));
+        }
+        if (peak > 1.0e-5f)
+        {
+            const float sc = 0.96f / peak;
+            for (float& v : dst)
+                v *= sc;
+        }
+    }
+
+    return WavetableBank::buildFromFrames (name.isNotEmpty() ? name : "Resampled", "User", frames);
+}
+
 void SynthEngine::copyScopeSamples (std::array<float, kScopeSize>& dest) const noexcept
 {
     const auto w = scopeWrite.load (std::memory_order_acquire);
@@ -198,6 +505,8 @@ void SynthEngine::startVoice (Voice& v, int note, float vel, bool legatoRetrigge
     v.targetNote = static_cast<float> (note);
     v.age = ++voiceCounter;
     v.chaosVal = nextRand (rng);
+    noteAltToggle = ! noteAltToggle;
+    v.altVal = noteAltToggle ? 1.0f : 0.0f;
 
     const bool shouldGlide = params.glideSec > 0.001f && (params.alwaysGlide || (wasActive && params.monoMode));
     if (! shouldGlide)
@@ -209,7 +518,7 @@ void SynthEngine::startVoice (Voice& v, int note, float vel, bool legatoRetrigge
         v.oscB.reset (params.oscB.phaseOffset, params.oscB.phaseRandom, rng);
         v.oscC.reset (params.oscC.phaseOffset, params.oscC.phaseRandom, rng);
         v.sub.reset (params.subPhase);
-        v.noise.trigger();
+        v.noise.trigger (params.noisePhase, getNoiseSample().get());
         if (! wasActive)
         {
             v.filter1.reset();
@@ -222,7 +531,7 @@ void SynthEngine::startVoice (Voice& v, int note, float vel, bool legatoRetrigge
         for (int l = 0; l < kNumLfos; ++l)
         {
             const auto& lp = params.lfos[static_cast<std::size_t> (l)];
-            if (lp.mode == LfoMode::trigger || lp.mode == LfoMode::envelope)
+            if (lp.mode == LfoMode::trigger || lp.mode == LfoMode::envelope || lp.mode == LfoMode::loopHold)
                 v.lfos[static_cast<std::size_t> (l)].trigger (lp.phaseOffset);
         }
     }
@@ -302,6 +611,10 @@ void SynthEngine::handleMidiEvent (const juce::MidiMessage& msg, const SynthPara
     {
         modWheel = static_cast<float> (msg.getControllerValue()) / 127.0f;
     }
+    else if (msg.isController() && msg.getControllerNumber() == 74)
+    {
+        mpeSlide = static_cast<float> (msg.getControllerValue()) / 127.0f;
+    }
     else if (msg.isChannelPressure())
     {
         aftertouch = static_cast<float> (msg.getChannelPressureValue()) / 127.0f;
@@ -333,6 +646,7 @@ void SynthEngine::renderCore (float* outL, float* outR, int numSamples, const ju
     const auto wtC = bank.getTable (params.oscCTable);
     const auto noiseSample = getNoiseSample();
     const auto& shapes = lfoShapes[static_cast<std::size_t> (activeShapeBuf.load (std::memory_order_acquire))];
+    const auto& tuning = tuningTables[static_cast<std::size_t> (activeTuningBuf.load (std::memory_order_acquire))];
     const auto fxOrder = getFxOrder();
 
     const auto glideCoeff =
@@ -372,9 +686,26 @@ void SynthEngine::renderCore (float* outL, float* outR, int numSamples, const ju
             v.currentNote += glideCoeff * (v.targetNote - v.currentNote);
 
             ModSourceValues src {};
+            const std::array<std::array<ModDest, 3>, kNumEnvs> envTimeDests {
+                { { ModDest::env1Attack, ModDest::env1Decay, ModDest::env1Release },
+                  { ModDest::env2Attack, ModDest::env2Decay, ModDest::env2Release },
+                  { ModDest::env3Attack, ModDest::env3Decay, ModDest::env3Release } }
+            };
             for (int e = 0; e < kNumEnvs; ++e)
-                src[static_cast<std::size_t> (ModSource::env1) + static_cast<std::size_t> (e)] =
-                    v.envs[static_cast<std::size_t> (e)].processSample (params.envs[static_cast<std::size_t> (e)]);
+            {
+                const auto eu = static_cast<std::size_t> (e);
+                auto ep = params.envs[eu];
+                ep.attackSec = std::clamp (
+                    ep.attackSec * std::pow (4.0f, lastOffsets[static_cast<std::size_t> (envTimeDests[eu][0])]),
+                    0.0005f, 8.0f);
+                ep.decaySec = std::clamp (
+                    ep.decaySec * std::pow (4.0f, lastOffsets[static_cast<std::size_t> (envTimeDests[eu][1])]), 0.0005f,
+                    8.0f);
+                ep.releaseSec = std::clamp (
+                    ep.releaseSec * std::pow (4.0f, lastOffsets[static_cast<std::size_t> (envTimeDests[eu][2])]),
+                    0.0005f, 8.0f);
+                src[static_cast<std::size_t> (ModSource::env1) + eu] = v.envs[eu].processSample (ep);
+            }
 
             if (! v.envs[0].isActive())
             {
@@ -382,15 +713,19 @@ void SynthEngine::renderCore (float* outL, float* outR, int numSamples, const ju
                 continue;
             }
 
-            // Modulated LFO 1 & 2 rates from previous offset snapshot
-            const float lfo1Mul = std::pow (2.0f, lastOffsets[static_cast<std::size_t> (ModDest::lfo1Rate)] * 4.0f);
-            const float lfo2Mul = std::pow (2.0f, lastOffsets[static_cast<std::size_t> (ModDest::lfo2Rate)] * 4.0f);
+            // Modulated LFO 1..8 rates from previous offset snapshot
+            const std::array<ModDest, kNumLfos> lfoRateDests { ModDest::lfo1Rate, ModDest::lfo2Rate, ModDest::lfo3Rate,
+                                                               ModDest::lfo4Rate, ModDest::lfo5Rate, ModDest::lfo6Rate,
+                                                               ModDest::lfo7Rate, ModDest::lfo8Rate };
+            const std::array<ModSource, kNumLfos> lfoSrcs { ModSource::lfo1, ModSource::lfo2, ModSource::lfo3,
+                                                            ModSource::lfo4, ModSource::lfo5, ModSource::lfo6,
+                                                            ModSource::lfo7, ModSource::lfo8 };
             for (int l = 0; l < kNumLfos; ++l)
             {
-                const float rMul = (l == 0) ? lfo1Mul : (l == 1 ? lfo2Mul : 1.0f);
-                src[static_cast<std::size_t> (ModSource::lfo1) + static_cast<std::size_t> (l)] =
-                    v.lfos[static_cast<std::size_t> (l)].processSample (
-                        params.lfos[static_cast<std::size_t> (l)], shapes[static_cast<std::size_t> (l)], bpm, rMul);
+                const auto lu = static_cast<std::size_t> (l);
+                const float rMul = std::pow (2.0f, lastOffsets[static_cast<std::size_t> (lfoRateDests[lu])] * 4.0f);
+                src[static_cast<std::size_t> (lfoSrcs[lu])] =
+                    v.lfos[lu].processSample (params.lfos[lu], shapes[lu], bpm, rMul);
             }
 
             for (int r = 0; r < kNumRandoms; ++r)
@@ -409,6 +744,8 @@ void SynthEngine::renderCore (float* outL, float* outR, int numSamples, const ju
             src[static_cast<std::size_t> (ModSource::keytrack)] =
                 std::clamp ((v.currentNote - 24.0f) / 60.0f, 0.0f, 1.0f);
             src[static_cast<std::size_t> (ModSource::chaos)] = v.chaosVal;
+            src[static_cast<std::size_t> (ModSource::noteOnAlt)] = v.altVal;
+            src[static_cast<std::size_t> (ModSource::mpeSlide)] = mpeSlide;
 
             ModDestOffsets mod {};
             modMatrix.evaluate (src, mod);
@@ -426,13 +763,13 @@ void SynthEngine::renderCore (float* outL, float* outR, int numSamples, const ju
             const auto globalSemi = mod[static_cast<std::size_t> (ModDest::globalPitch)] * 24.0f;
             const auto pitchNote =
                 v.currentNote + pitchBendNorm * static_cast<float> (params.pitchBendRange) + globalSemi;
-            const auto baseHz = midiToHz (pitchNote);
+            const auto baseHz = tuning.midiNoteToHz (pitchNote);
 
             // Sub Oscillator first (for audio-rate FM from phase-locked Sub!)
             float subSample = 0.0f;
             if (params.subEnabled)
             {
-                const auto subHz = midiToHz (pitchNote + static_cast<float> (params.subOctave * 12));
+                const auto subHz = tuning.midiNoteToHz (pitchNote + static_cast<float> (params.subOctave * 12));
                 const auto subDrive =
                     std::clamp (params.subDrive + mod[static_cast<std::size_t> (ModDest::subDrive)], 0.0f, 1.0f);
                 const auto subLvl =
@@ -441,12 +778,15 @@ void SynthEngine::renderCore (float* outL, float* outR, int numSamples, const ju
             }
 
             auto modOsc = [&mod] (OscParams p, ModDest posD, ModDest warpD, ModDest specD, ModDest detD, ModDest lvlD,
-                                  ModDest pitchD, ModDest panD)
+                                  ModDest pitchD, ModDest panD, ModDest phD, ModDest widD, ModDest bldD)
             {
                 p.wtPos = std::clamp (p.wtPos + mod[static_cast<std::size_t> (posD)], 0.0f, 1.0f);
                 p.warpAmount = std::clamp (p.warpAmount + mod[static_cast<std::size_t> (warpD)], 0.0f, 1.0f);
                 p.spectralAmount = std::clamp (p.spectralAmount + mod[static_cast<std::size_t> (specD)], 0.0f, 1.0f);
                 p.unisonDetune = std::clamp (p.unisonDetune + mod[static_cast<std::size_t> (detD)], 0.0f, 1.0f);
+                p.unisonWidth = std::clamp (p.unisonWidth + mod[static_cast<std::size_t> (widD)], 0.0f, 1.0f);
+                p.unisonBlend = std::clamp (p.unisonBlend + mod[static_cast<std::size_t> (bldD)], 0.0f, 1.0f);
+                p.phaseOffset = std::clamp (p.phaseOffset + mod[static_cast<std::size_t> (phD)], 0.0f, 1.0f);
                 p.level = std::clamp (p.level + mod[static_cast<std::size_t> (lvlD)], 0.0f, 1.0f);
                 p.pitchSemi += mod[static_cast<std::size_t> (pitchD)] * 24.0f;
                 p.pan = std::clamp (p.pan + mod[static_cast<std::size_t> (panD)], -1.0f, 1.0f);
@@ -454,11 +794,14 @@ void SynthEngine::renderCore (float* outL, float* outR, int numSamples, const ju
             };
 
             const auto pA = modOsc (params.oscA, ModDest::oscAWtPos, ModDest::oscAWarp, ModDest::oscASpectral,
-                                    ModDest::oscADetune, ModDest::oscALevel, ModDest::oscAPitch, ModDest::oscAPan);
+                                    ModDest::oscADetune, ModDest::oscALevel, ModDest::oscAPitch, ModDest::oscAPan,
+                                    ModDest::oscAPhase, ModDest::oscAWidth, ModDest::oscABlend);
             const auto pB = modOsc (params.oscB, ModDest::oscBWtPos, ModDest::oscBWarp, ModDest::oscBSpectral,
-                                    ModDest::oscBDetune, ModDest::oscBLevel, ModDest::oscBPitch, ModDest::oscBPan);
+                                    ModDest::oscBDetune, ModDest::oscBLevel, ModDest::oscBPitch, ModDest::oscBPan,
+                                    ModDest::oscBPhase, ModDest::oscBWidth, ModDest::oscBBlend);
             const auto pC = modOsc (params.oscC, ModDest::oscCWtPos, ModDest::oscCWarp, ModDest::oscCSpectral,
-                                    ModDest::oscCDetune, ModDest::oscCLevel, ModDest::oscCPitch, ModDest::oscCPan);
+                                    ModDest::oscCDetune, ModDest::oscCLevel, ModDest::oscCPitch, ModDest::oscCPan,
+                                    ModDest::oscCPhase, ModDest::oscCWidth, ModDest::oscCBlend);
 
             float aL = 0.0f, aR = 0.0f, aCenter = 0.0f;
             float bL = 0.0f, bR = 0.0f, bCenter = 0.0f;
@@ -487,8 +830,13 @@ void SynthEngine::renderCore (float* outL, float* outR, int numSamples, const ju
             {
                 const auto nLvl =
                     std::clamp (params.noiseLevel + mod[static_cast<std::size_t> (ModDest::noiseLevel)], 0.0f, 1.0f);
-                v.noise.processSample (params.noiseType, params.noiseColor, params.noisePitch, params.noiseKeytrack,
-                                       params.noiseOneShot, pitchNote, noiseSample.get(), nL, nR);
+                const auto nCol =
+                    std::clamp (params.noiseColor + mod[static_cast<std::size_t> (ModDest::noiseColor)], 0.0f, 1.0f);
+                const auto nPitch = params.noisePitch + mod[static_cast<std::size_t> (ModDest::noisePitch)] * 24.0f;
+                const auto nPan =
+                    std::clamp (params.noisePan + mod[static_cast<std::size_t> (ModDest::noisePan)], -1.0f, 1.0f);
+                v.noise.processSample (params.noiseType, nCol, nPitch, params.noiseKeytrack, params.noiseOneShot,
+                                       pitchNote, noiseSample.get(), nL, nR, nPan);
                 nL *= nLvl;
                 nR *= nLvl;
             }
@@ -558,27 +906,69 @@ void SynthEngine::renderCore (float* outL, float* outR, int numSamples, const ju
                 directSubSum += subSample * amp;
         }
 
-        // Reorderable 9-slot Serum/Vital FX Rack!
+        // Reorderable 10-slot Serum 1 + Vital FX Rack with full ModMatrix parameter routing!
         auto fxP = params.fx;
         fxP.order = fxOrder;
         fxP.distDrive =
             std::clamp (fxP.distDrive + lastOffsets[static_cast<std::size_t> (ModDest::distDrive)], 0.0f, 1.0f);
+        fxP.distTone =
+            std::clamp (fxP.distTone + lastOffsets[static_cast<std::size_t> (ModDest::distTone)], 0.0f, 1.0f);
+        fxP.distMix = std::clamp (fxP.distMix + lastOffsets[static_cast<std::size_t> (ModDest::distMix)], 0.0f, 1.0f);
         fxP.ottDepth =
             std::clamp (fxP.ottDepth + lastOffsets[static_cast<std::size_t> (ModDest::ottDepth)], 0.0f, 1.0f);
+        fxP.ottTime = std::clamp (fxP.ottTime + lastOffsets[static_cast<std::size_t> (ModDest::ottTime)], 0.0f, 1.0f);
+        fxP.chorusRate = std::clamp (
+            fxP.chorusRate + lastOffsets[static_cast<std::size_t> (ModDest::chorusRate)] * 4.0f, 0.05f, 8.0f);
+        fxP.chorusDepth =
+            std::clamp (fxP.chorusDepth + lastOffsets[static_cast<std::size_t> (ModDest::chorusDepth)], 0.0f, 1.0f);
         fxP.chorusMix =
             std::clamp (fxP.chorusMix + lastOffsets[static_cast<std::size_t> (ModDest::chorusMix)], 0.0f, 1.0f);
+        fxP.dimSize = std::clamp (fxP.dimSize + lastOffsets[static_cast<std::size_t> (ModDest::dimSize)], 0.0f, 1.0f);
+        fxP.dimMix = std::clamp (fxP.dimMix + lastOffsets[static_cast<std::size_t> (ModDest::dimMix)], 0.0f, 1.0f);
+        fxP.trueChorusMix =
+            std::clamp (fxP.trueChorusMix + lastOffsets[static_cast<std::size_t> (ModDest::trueChorusMix)], 0.0f, 1.0f);
+        fxP.flangerRate = std::clamp (
+            fxP.flangerRate + lastOffsets[static_cast<std::size_t> (ModDest::flangerRate)] * 4.0f, 0.05f, 8.0f);
+        fxP.flangerFeedback =
+            std::clamp (fxP.flangerFeedback + lastOffsets[static_cast<std::size_t> (ModDest::flangerFb)], 0.0f, 0.95f);
         fxP.flangerMix =
             std::clamp (fxP.flangerMix + lastOffsets[static_cast<std::size_t> (ModDest::flangerMix)], 0.0f, 1.0f);
+        fxP.phaserRate = std::clamp (
+            fxP.phaserRate + lastOffsets[static_cast<std::size_t> (ModDest::phaserRate)] * 4.0f, 0.05f, 8.0f);
+        fxP.phaserFeedback =
+            std::clamp (fxP.phaserFeedback + lastOffsets[static_cast<std::size_t> (ModDest::phaserFb)], 0.0f, 0.95f);
         fxP.phaserMix =
             std::clamp (fxP.phaserMix + lastOffsets[static_cast<std::size_t> (ModDest::phaserMix)], 0.0f, 1.0f);
+        fxP.delayFeedback =
+            std::clamp (fxP.delayFeedback + lastOffsets[static_cast<std::size_t> (ModDest::delayFb)], 0.0f, 0.92f);
+        fxP.delayFilter =
+            std::clamp (fxP.delayFilter + lastOffsets[static_cast<std::size_t> (ModDest::delayFilter)], 0.0f, 1.0f);
         fxP.delayMix =
             std::clamp (fxP.delayMix + lastOffsets[static_cast<std::size_t> (ModDest::delayMix)], 0.0f, 1.0f);
+        fxP.reverbSize =
+            std::clamp (fxP.reverbSize + lastOffsets[static_cast<std::size_t> (ModDest::reverbSize)], 0.0f, 1.0f);
+        fxP.reverbDecay =
+            std::clamp (fxP.reverbDecay + lastOffsets[static_cast<std::size_t> (ModDest::reverbDecay)], 0.0f, 1.0f);
+        fxP.reverbDamp =
+            std::clamp (fxP.reverbDamp + lastOffsets[static_cast<std::size_t> (ModDest::reverbDamp)], 0.0f, 1.0f);
         fxP.reverbMix =
             std::clamp (fxP.reverbMix + lastOffsets[static_cast<std::size_t> (ModDest::reverbMix)], 0.0f, 1.0f);
+        fxP.eqLowDb =
+            std::clamp (fxP.eqLowDb + lastOffsets[static_cast<std::size_t> (ModDest::eqLow)] * 12.0f, -12.0f, 12.0f);
+        fxP.eqMidDb =
+            std::clamp (fxP.eqMidDb + lastOffsets[static_cast<std::size_t> (ModDest::eqMid)] * 12.0f, -12.0f, 12.0f);
+        fxP.eqHighDb =
+            std::clamp (fxP.eqHighDb + lastOffsets[static_cast<std::size_t> (ModDest::eqHigh)] * 12.0f, -12.0f, 12.0f);
         fxP.fxFilter.cutoffHz =
             std::clamp (fxP.fxFilter.cutoffHz *
                             std::pow (2.0f, lastOffsets[static_cast<std::size_t> (ModDest::fxFilterCutoff)] * 7.0f),
                         20.0f, 20000.0f);
+        fxP.fxFilter.resonance = std::clamp (
+            fxP.fxFilter.resonance + lastOffsets[static_cast<std::size_t> (ModDest::fxFilterRes)], 0.0f, 0.98f);
+        fxP.fxFilter.drive = std::clamp (
+            fxP.fxFilter.drive + lastOffsets[static_cast<std::size_t> (ModDest::fxFilterDrive)], 0.0f, 1.0f);
+        fxP.fxFilter.morph = std::clamp (
+            fxP.fxFilter.morph + lastOffsets[static_cast<std::size_t> (ModDest::fxFilterMorph)], 0.0f, 1.0f);
 
         fxRack.processSample (fxP, bpm, mixL, mixR);
 

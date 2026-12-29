@@ -5,14 +5,14 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
 namespace subforge
 {
-// Generic pop-out parameter sheet (sliders / combos / toggles bound to APVTS) used for the "ADV" oscillator
-// settings (blend, width, unison power, stack, phases, semi, fine, pan) and the global Settings panel
-// (polyphony, oversampling, always-glide, pitch-bend range).
+// Generic pop-out parameter sheet (sliders / combos / toggles / action buttons bound to APVTS) used for the "ADV"
+// oscillator settings (blend, width, unison mode/range/wt/warp, phases, semi, fine, pan) and the global Settings panel.
 class ParamPanel final : public juce::Component
 {
 public:
@@ -20,7 +20,8 @@ public:
     {
         slider,
         combo,
-        toggle
+        toggle,
+        action
     };
 
     struct Item
@@ -28,6 +29,7 @@ public:
         juce::String paramId;
         juce::String label;
         Kind kind = Kind::slider;
+        std::function<void()> onAction {};
     };
 
     ParamPanel (juce::AudioProcessorValueTreeState& apvts, const juce::String& title, const std::vector<Item>& items);
@@ -44,6 +46,7 @@ private:
         juce::Slider slider;
         juce::ComboBox combo;
         juce::ToggleButton toggle;
+        juce::TextButton actionBtn;
         Kind kind = Kind::slider;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sAtt;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> cAtt;

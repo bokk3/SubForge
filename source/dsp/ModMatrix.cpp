@@ -53,6 +53,14 @@ juce::String modSourceName (ModSource s)
             return "Keytrack";
         case ModSource::chaos:
             return "Note Chaos";
+        case ModSource::lfo7:
+            return "LFO 7";
+        case ModSource::lfo8:
+            return "LFO 8";
+        case ModSource::noteOnAlt:
+            return "Note Alt";
+        case ModSource::mpeSlide:
+            return "MPE Slide";
         case ModSource::count:
             break;
     }
@@ -157,6 +165,108 @@ juce::String modDestName (ModDest d)
             return "Global Pitch";
         case ModDest::masterGain:
             return "Master Gain";
+        case ModDest::oscAPhase:
+            return "OSC A Phase";
+        case ModDest::oscAWidth:
+            return "OSC A Width";
+        case ModDest::oscABlend:
+            return "OSC A Blend";
+        case ModDest::oscBPhase:
+            return "OSC B Phase";
+        case ModDest::oscBWidth:
+            return "OSC B Width";
+        case ModDest::oscBBlend:
+            return "OSC B Blend";
+        case ModDest::oscCPhase:
+            return "OSC C Phase";
+        case ModDest::oscCWidth:
+            return "OSC C Width";
+        case ModDest::oscCBlend:
+            return "OSC C Blend";
+        case ModDest::subPhase:
+            return "Sub Phase";
+        case ModDest::noisePitch:
+            return "Noise Pitch";
+        case ModDest::noiseColor:
+            return "Noise Color";
+        case ModDest::noisePan:
+            return "Noise Pan";
+        case ModDest::lfo3Rate:
+            return "LFO 3 Rate";
+        case ModDest::lfo4Rate:
+            return "LFO 4 Rate";
+        case ModDest::lfo5Rate:
+            return "LFO 5 Rate";
+        case ModDest::lfo6Rate:
+            return "LFO 6 Rate";
+        case ModDest::lfo7Rate:
+            return "LFO 7 Rate";
+        case ModDest::lfo8Rate:
+            return "LFO 8 Rate";
+        case ModDest::env1Attack:
+            return "ENV 1 Attack";
+        case ModDest::env1Decay:
+            return "ENV 1 Decay";
+        case ModDest::env1Release:
+            return "ENV 1 Release";
+        case ModDest::env2Attack:
+            return "ENV 2 Attack";
+        case ModDest::env2Decay:
+            return "ENV 2 Decay";
+        case ModDest::env2Release:
+            return "ENV 2 Release";
+        case ModDest::env3Attack:
+            return "ENV 3 Attack";
+        case ModDest::env3Decay:
+            return "ENV 3 Decay";
+        case ModDest::env3Release:
+            return "ENV 3 Release";
+        case ModDest::distTone:
+            return "FX Dist Tone";
+        case ModDest::distMix:
+            return "FX Dist Mix";
+        case ModDest::ottTime:
+            return "FX Comp Time";
+        case ModDest::chorusRate:
+            return "FX Hyper Rate";
+        case ModDest::chorusDepth:
+            return "FX Hyper Detune";
+        case ModDest::dimSize:
+            return "FX Dim Size";
+        case ModDest::dimMix:
+            return "FX Dim Mix";
+        case ModDest::trueChorusMix:
+            return "FX Chorus Mix";
+        case ModDest::flangerRate:
+            return "FX Flanger Rate";
+        case ModDest::flangerFb:
+            return "FX Flanger FB";
+        case ModDest::phaserRate:
+            return "FX Phaser Rate";
+        case ModDest::phaserFb:
+            return "FX Phaser FB";
+        case ModDest::delayFb:
+            return "FX Delay FB";
+        case ModDest::delayFilter:
+            return "FX Delay Filter";
+        case ModDest::reverbSize:
+            return "FX Reverb Size";
+        case ModDest::reverbDecay:
+            return "FX Reverb Decay";
+        case ModDest::reverbDamp:
+            return "FX Reverb Damp";
+        case ModDest::eqLow:
+            return "FX EQ Low";
+        case ModDest::eqMid:
+            return "FX EQ Mid";
+        case ModDest::eqHigh:
+            return "FX EQ High";
+        case ModDest::fxFilterRes:
+            return "FX Filter Res";
+        case ModDest::fxFilterDrive:
+            return "FX Filter Drive";
+        case ModDest::fxFilterMorph:
+            return "FX Filter Morph";
         case ModDest::count:
             break;
     }
@@ -278,6 +388,113 @@ ModDest modDestForParamId (const juce::String& id) noexcept
         return ModDest::fxFilterCutoff;
     if (id == "master_gain")
         return ModDest::masterGain;
+
+    if (id == "oscA_phase")
+        return ModDest::oscAPhase;
+    if (id == "oscA_width")
+        return ModDest::oscAWidth;
+    if (id == "oscA_blend")
+        return ModDest::oscABlend;
+    if (id == "oscB_phase")
+        return ModDest::oscBPhase;
+    if (id == "oscB_width")
+        return ModDest::oscBWidth;
+    if (id == "oscB_blend")
+        return ModDest::oscBBlend;
+    if (id == "oscC_phase")
+        return ModDest::oscCPhase;
+    if (id == "oscC_width")
+        return ModDest::oscCWidth;
+    if (id == "oscC_blend")
+        return ModDest::oscCBlend;
+
+    if (id == "sub_phase")
+        return ModDest::subPhase;
+    if (id == "noise_pitch")
+        return ModDest::noisePitch;
+    if (id == "noise_color")
+        return ModDest::noiseColor;
+    if (id == "noise_pan")
+        return ModDest::noisePan;
+
+    if (id == "lfo3_rate")
+        return ModDest::lfo3Rate;
+    if (id == "lfo4_rate")
+        return ModDest::lfo4Rate;
+    if (id == "lfo5_rate")
+        return ModDest::lfo5Rate;
+    if (id == "lfo6_rate")
+        return ModDest::lfo6Rate;
+    if (id == "lfo7_rate")
+        return ModDest::lfo7Rate;
+    if (id == "lfo8_rate")
+        return ModDest::lfo8Rate;
+
+    if (id == "env1_att")
+        return ModDest::env1Attack;
+    if (id == "env1_dec")
+        return ModDest::env1Decay;
+    if (id == "env1_rel")
+        return ModDest::env1Release;
+    if (id == "env2_att")
+        return ModDest::env2Attack;
+    if (id == "env2_dec")
+        return ModDest::env2Decay;
+    if (id == "env2_rel")
+        return ModDest::env2Release;
+    if (id == "env3_att")
+        return ModDest::env3Attack;
+    if (id == "env3_dec")
+        return ModDest::env3Decay;
+    if (id == "env3_rel")
+        return ModDest::env3Release;
+
+    if (id == "fx_distTone")
+        return ModDest::distTone;
+    if (id == "fx_distMix")
+        return ModDest::distMix;
+    if (id == "fx_ottTime")
+        return ModDest::ottTime;
+    if (id == "fx_chorusRate")
+        return ModDest::chorusRate;
+    if (id == "fx_chorusDepth")
+        return ModDest::chorusDepth;
+    if (id == "fx_dimSize")
+        return ModDest::dimSize;
+    if (id == "fx_dimMix")
+        return ModDest::dimMix;
+    if (id == "fx_trueChorusMix")
+        return ModDest::trueChorusMix;
+    if (id == "fx_flangerRate")
+        return ModDest::flangerRate;
+    if (id == "fx_flangerFb")
+        return ModDest::flangerFb;
+    if (id == "fx_phaserRate")
+        return ModDest::phaserRate;
+    if (id == "fx_phaserFb")
+        return ModDest::phaserFb;
+    if (id == "fx_delayFb")
+        return ModDest::delayFb;
+    if (id == "fx_delayFilter")
+        return ModDest::delayFilter;
+    if (id == "fx_reverbSize")
+        return ModDest::reverbSize;
+    if (id == "fx_reverbDecay")
+        return ModDest::reverbDecay;
+    if (id == "fx_reverbDamp")
+        return ModDest::reverbDamp;
+    if (id == "fx_eqLow")
+        return ModDest::eqLow;
+    if (id == "fx_eqMid")
+        return ModDest::eqMid;
+    if (id == "fx_eqHigh")
+        return ModDest::eqHigh;
+    if (id == "fxFlt_res")
+        return ModDest::fxFilterRes;
+    if (id == "fxFlt_drive")
+        return ModDest::fxFilterDrive;
+    if (id == "fxFlt_morph")
+        return ModDest::fxFilterMorph;
 
     return ModDest::none;
 }

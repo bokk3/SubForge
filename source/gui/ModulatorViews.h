@@ -83,15 +83,20 @@ private:
     std::array<juce::TextButton, dsp::kNumLfos> tabs;
     std::array<std::unique_ptr<ModSourceBadge>, dsp::kNumLfos> badges;
     juce::ComboBox shapePresetBox;
+    juce::TextButton saveShapeBtn { "SV" };
+    juce::TextButton loadShapeBtn { "LD" };
+    std::unique_ptr<juce::FileChooser> shapeChooser;
 
     struct LfoControlSet
     {
         juce::ComboBox modeBox;
         juce::ComboBox syncBox;
         juce::ToggleButton bipolarBtn;
+        juce::ToggleButton anchorBtn;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAtt;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> syncAtt;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bipolarAtt;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> anchorAtt;
         std::unique_ptr<ModKnob> rate, smooth, phase, delay, rise;
     };
     std::array<LfoControlSet, dsp::kNumLfos> sets;

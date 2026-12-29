@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include <juce_data_structures/juce_data_structures.h>
 
 #include <array>
 #include <cstdint>
@@ -59,12 +60,13 @@ enum class LfoMode : std::uint8_t
     envelope,
     freeRun,
     off,
+    loopHold, // Serum Trigger + Sustain Loop Point!
     count
 };
 
 inline juce::StringArray lfoModeNames()
 {
-    return { "Trigger", "Env", "Free", "Off" };
+    return { "Trigger", "Env", "Free", "Off", "Loop Hold" };
 }
 
 enum class LfoSyncRate : std::uint8_t
@@ -118,15 +120,21 @@ struct LfoNode
     float curve = 0.0f;
 };
 
-inline constexpr int kMaxLfoNodes = 16;
+inline constexpr int kMaxLfoNodes = 64;
 
 struct LfoShape
 {
     std::array<LfoNode, kMaxLfoNodes> nodes {};
     int numNodes = 3;
+    int loopNode = -1; // -1 = no loop point; otherwise loops back to nodes[loopNode].x (Serum LFO Loop Point!)
 
     static LfoShape makePreset (LfoShapePreset preset) noexcept;
     float evaluate (float phase01) const noexcept;
+
+    juce::ValueTree toValueTree() const;
+    static LfoShape fromValueTree (const juce::ValueTree& tree);
+    bool saveToFile (const juce::File& file) const;
+    static bool loadFromFile (const juce::File& file, LfoShape& outShape);
 };
 
 struct LfoParams
@@ -139,6 +147,7 @@ struct LfoParams
     float delaySec = 0.0f; // Serum/Vital LFO Delay before start (0..2 s)
     float riseSec = 0.0f;  // Serum/Vital LFO Rise / Fade-in (0..2 s)
     bool bipolar = false;
+    bool anchor = false; // Serum BPM Anchor mode (locks phase to song/running beat clock)
 };
 
 class DrawableLfo

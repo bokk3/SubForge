@@ -14,7 +14,22 @@ inline constexpr int kTableOrder = 11;
 inline constexpr int kTableSize = 1 << kTableOrder; // 2048 samples per frame (Serum / Vital standard)
 inline constexpr int kTableMask = kTableSize - 1;
 inline constexpr int kDefaultFrames = 64;
+inline constexpr int kMaxFrames = 256;  // Serum 1 256-frame wavetable parity
 inline constexpr int kNumMipLevels = 8; // Band-limited octave mip-maps: 1024, 512, 256, 128, 64, 32, 16, 8 harmonics
+
+enum class WavetableImportMode : std::uint8_t
+{
+    standard2048 = 0, // 2048 samples per frame (Serum standard)
+    fixedFrameSize,   // Custom cycle length in samples (e.g. 256, 512, 1024, 2048)
+    fftPitchTracked,  // Auto-detect fundamental pitch via autocorrelation and slice cycles
+    crossfade256,     // Spread audio evenly across up to 256 frames with Hann crossfaded edges
+    count
+};
+
+inline juce::StringArray wavetableImportModeNames()
+{
+    return { "Standard (2048)", "Fixed Frame (512)", "FFT Pitch-Tracked", "Crossfade 256" };
+}
 
 // One band-limited multi-frame wavetable. Immutable once built; shared safely via std::shared_ptr.
 struct Wavetable
@@ -91,8 +106,13 @@ public:
     WavetablePtr getTable (int index) const noexcept;
     juce::StringArray getTableNames() const;
 
-    // Imports a Serum/Vital-compatible .wav (2048-sample frames, up to 256 frames) and appends it to the bank.
-    juce::Result importWavFile (const juce::File& file, int& outIndex);
+    // Imports a Serum/Vital-compatible .wav (up to 256 frames) with selectable import mode and appends it to the bank.
+    juce::Result importWavFile (const juce::File& file, int& outIndex,
+                                WavetableImportMode mode = WavetableImportMode::standard2048,
+                                int fixedFrameSize = kTableSize);
+
+    // Imports a PNG/JPEG image as a spectral/waveform wavetable (Serum PNG import parity, up to 256 frames).
+    juce::Result importImageFile (const juce::File& file, int& outIndex);
 
     // Adds or updates a custom user/edited wavetable by name (returns its bank index).
     int addOrReplaceCustomTable (WavetablePtr table);

@@ -229,6 +229,66 @@ float LfoShape::evaluate (float phase01) const noexcept
     return nodes[static_cast<std::size_t> (numNodes - 1)].y;
 }
 
+juce::ValueTree LfoShape::toValueTree() const
+{
+    juce::ValueTree st ("LfoShape");
+    st.setProperty ("loopNode", loopNode, nullptr);
+    for (int n = 0; n < numNodes; ++n)
+    {
+        juce::ValueTree nt ("Node");
+        const auto& nd = nodes[static_cast<std::size_t> (n)];
+        nt.setProperty ("x", static_cast<double> (nd.x), nullptr);
+        nt.setProperty ("y", static_cast<double> (nd.y), nullptr);
+        nt.setProperty ("c", static_cast<double> (nd.curve), nullptr);
+        st.appendChild (nt, nullptr);
+    }
+    return st;
+}
+
+LfoShape LfoShape::fromValueTree (const juce::ValueTree& tree)
+{
+    LfoShape shape;
+    if (! tree.isValid())
+        return makePreset (LfoShapePreset::wobble);
+
+    shape.numNodes = std::min (kMaxLfoNodes, tree.getNumChildren());
+    for (int n = 0; n < shape.numNodes; ++n)
+    {
+        const auto nt = tree.getChild (n);
+        shape.nodes[static_cast<std::size_t> (n)] = {
+            static_cast<float> (static_cast<double> (nt.getProperty ("x", 0.0))),
+            static_cast<float> (static_cast<double> (nt.getProperty ("y", 0.0))),
+            static_cast<float> (static_cast<double> (nt.getProperty ("c", 0.0)))
+        };
+    }
+    const int lp = static_cast<int> (tree.getProperty ("loopNode", -1));
+    shape.loopNode = (lp >= 0 && lp < shape.numNodes - 1) ? lp : -1;
+    if (shape.numNodes < 2)
+        return makePreset (LfoShapePreset::wobble);
+    return shape;
+}
+
+bool LfoShape::saveToFile (const juce::File& file) const
+{
+    if (const auto xml = toValueTree().createXml())
+        return xml->writeTo (file);
+    return false;
+}
+
+bool LfoShape::loadFromFile (const juce::File& file, LfoShape& outShape)
+{
+    if (! file.existsAsFile())
+        return false;
+    const auto xml = juce::XmlDocument::parse (file);
+    if (xml == nullptr)
+        return false;
+    const auto vt = juce::ValueTree::fromXml (*xml);
+    if (! vt.isValid() || vt.getNumChildren() < 2)
+        return false;
+    outShape = fromValueTree (vt);
+    return true;
+}
+
 // =====================================================================================================================
 void DrawableLfo::prepare (double newSampleRate) noexcept
 {
@@ -320,6 +380,13 @@ float DrawableLfo::processSample (const LfoParams& params, const LfoShape& shape
             {
                 phase = 1.0f;
                 finished = true;
+            }
+            else if (params.mode == LfoMode::loopHold && shape.loopNode >= 0 && shape.loopNode < shape.numNodes - 1)
+            {
+                const float loopStart =
+                    juce::jlimit (0.0f, 0.95f, shape.nodes[static_cast<std::size_t> (shape.loopNode)].x);
+                const float loopLen = std::max (0.05f, 1.0f - loopStart);
+                phase = loopStart + std::fmod (phase - loopStart, loopLen);
             }
             else
             {

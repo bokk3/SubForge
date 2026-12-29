@@ -39,6 +39,7 @@ void WavetableOscillator::reset (float phaseOffset, float phaseRandom, std::uint
         const auto randOff = phaseRandom > 0.0001f ? nextRand01 (rngState) * phaseRandom : 0.0f;
         phases[static_cast<std::size_t> (i)] =
             wrap01 (phaseOffset + randOff + spread * (phaseRandom > 0.01f ? 1.0f : 0.25f));
+        voiceRandDetune[static_cast<std::size_t> (i)] = nextRand01 (rngState) * 2.0f - 1.0f;
     }
 }
 
@@ -236,6 +237,7 @@ void WavetableOscillator::processSample (const Wavetable& table, const OscParams
     const bool rmActive = params.warpMode == WarpMode::rmCross && params.warpAmount > 1.0e-4f;
     const bool stereoSplit = params.stereoPhase > 1.0e-3f;
     const float detunePow = std::pow (2.5f, params.unisonPower);
+    const float rangeScale = std::clamp (params.unisonRange, 0.25f, 48.0f) * 0.625f;
 
     float sumL = 0.0f;
     float sumR = 0.0f;
@@ -245,39 +247,71 @@ void WavetableOscillator::processSample (const Wavetable& table, const OscParams
         if (nVoices > 1)
             normPos = (2.0f * static_cast<float> (v) / static_cast<float> (nVoices - 1)) - 1.0f;
 
-        const float shapedPos = (normPos < 0.0f ? -1.0f : 1.0f) * std::pow (std::abs (normPos), detunePow);
-        float detuneSemi = shapedPos * params.unisonDetune * 1.25f;
+        float modePos = normPos;
+        const float absPos = std::abs (normPos);
+        const float signPos = normPos < 0.0f ? -1.0f : 1.0f;
+        switch (params.unisonMode)
+        {
+            case UnisonMode::linear:
+            case UnisonMode::count:
+                modePos = normPos;
+                break;
+            case UnisonMode::super:
+                modePos = signPos * (0.35f * absPos + 0.65f * absPos * absPos);
+                break;
+            case UnisonMode::exp:
+                modePos = signPos * (absPos * absPos * absPos);
+                break;
+            case UnisonMode::inv:
+                modePos = signPos * std::sqrt (absPos);
+                break;
+            case UnisonMode::random:
+                modePos = voiceRandDetune[static_cast<std::size_t> (v)];
+                break;
+        }
+
+        const float shapedPos = (modePos < 0.0f ? -1.0f : 1.0f) * std::pow (std::abs (modePos), detunePow);
+        float detuneSemi = shapedPos * params.unisonDetune * rangeScale;
         if (params.stack == UnisonStack::octave && (v % 3 == 2))
             detuneSemi += 12.0f;
         else if (params.stack == UnisonStack::fifth && (v % 3 == 2))
             detuneSemi += 7.0f;
+        else if (params.stack == UnisonStack::oct2 && (v % 3 == 2))
+            detuneSemi += 24.0f;
+        else if (params.stack == UnisonStack::centerOct && v != nVoices / 2 && (v % 2 == 1))
+            detuneSemi += 12.0f;
+
+        // Serum Global tab: per-unison-voice WT Pos & Warp spread!
+        const float vWtPos = std::clamp (params.wtPos + normPos * params.unisonWtSpread * 0.5f, 0.0f, 1.0f);
+        const float vWarpAmt = std::clamp (params.warpAmount + normPos * params.unisonWarpSpread * 0.5f, 0.0f, 1.0f);
 
         const auto voiceInc = baseInc * std::pow (2.0f, detuneSemi / 12.0f);
         auto& ph = phases[static_cast<std::size_t> (v)];
-        const auto effectiveInc =
-            params.warpMode == WarpMode::sync ? voiceInc * (1.0f + params.warpAmount * 7.0f) : voiceInc;
+        const auto effectiveInc = params.warpMode == WarpMode::sync ? voiceInc * (1.0f + vWarpAmt * 7.0f) : voiceInc;
         const auto mip = Wavetable::mipForIncrement (effectiveInc);
 
-        const auto readPhaseL = wrap01 (applyPhaseWarp (ph, params.warpMode, params.warpAmount) + fmMod);
-        auto sL = sampleSpectral (table, mip, params.wtPos, readPhaseL, params.spectralMode, params.spectralAmount);
-        sL = applyAmpWarp (sL, ph, params.warpMode, params.warpAmount);
+        const auto readPhaseL = wrap01 (applyPhaseWarp (ph, params.warpMode, vWarpAmt) + fmMod);
+        auto sL = sampleSpectral (table, mip, vWtPos, readPhaseL, params.spectralMode, params.spectralAmount);
+        sL = applyAmpWarp (sL, ph, params.warpMode, vWarpAmt);
         if (rmActive)
-            sL = sL * (1.0f - params.warpAmount) + (sL * fmCrossIn) * params.warpAmount;
+            sL = sL * (1.0f - vWarpAmt) + (sL * fmCrossIn) * vWarpAmt;
 
         float sR = sL;
         if (stereoSplit)
         {
             const auto phR = wrap01 (ph + params.stereoPhase * 0.5f);
-            const auto readPhaseR = wrap01 (applyPhaseWarp (phR, params.warpMode, params.warpAmount) + fmMod);
-            sR = sampleSpectral (table, mip, params.wtPos, readPhaseR, params.spectralMode, params.spectralAmount);
-            sR = applyAmpWarp (sR, phR, params.warpMode, params.warpAmount);
+            const auto readPhaseR = wrap01 (applyPhaseWarp (phR, params.warpMode, vWarpAmt) + fmMod);
+            sR = sampleSpectral (table, mip, vWtPos, readPhaseR, params.spectralMode, params.spectralAmount);
+            sR = applyAmpWarp (sR, phR, params.warpMode, vWarpAmt);
             if (rmActive)
-                sR = sR * (1.0f - params.warpAmount) + (sR * fmCrossIn) * params.warpAmount;
+                sR = sR * (1.0f - vWarpAmt) + (sR * fmCrossIn) * vWarpAmt;
         }
 
         ph = wrap01 (ph + voiceInc);
 
-        const auto isCenter = (nVoices == 1) || (params.stack == UnisonStack::center && v == nVoices / 2);
+        const auto isCenter =
+            (nVoices == 1) ||
+            ((params.stack == UnisonStack::center || params.stack == UnisonStack::centerOct) && v == nVoices / 2);
         const auto voiceGain = isCenter ? 1.0f : (0.25f + 0.75f * params.unisonBlend);
         const auto vPan = std::clamp (normPos * params.unisonWidth, -1.0f, 1.0f);
         const auto vl = std::sqrt (0.5f * (1.0f - vPan));
@@ -348,11 +382,14 @@ void NoiseOscillator::prepare (double newSampleRate) noexcept
     sampleRate = std::max (8000.0, newSampleRate);
 }
 
-void NoiseOscillator::trigger() noexcept
+void NoiseOscillator::trigger (float phaseOffset, const NoiseSampleData* userSample) noexcept
 {
     clickEnv = 1.0f;
-    clickPhase = 0.0f;
-    samplePos = 0.0;
+    clickPhase = wrap01 (phaseOffset);
+    samplePos = (userSample != nullptr && ! userSample->left.empty())
+                    ? static_cast<double> (juce::jlimit (0.0f, 0.999f, phaseOffset)) *
+                          static_cast<double> (userSample->left.size())
+                    : 0.0;
     sampleFinished = false;
 }
 
@@ -386,9 +423,19 @@ NoiseSamplePtr NoiseOscillator::loadSampleFile (const juce::File& file)
 }
 
 void NoiseOscillator::processSample (NoiseType type, float color, float pitchSemi, bool keytrack, bool oneShot,
-                                     float midiNote, const NoiseSampleData* userSample, float& outL,
-                                     float& outR) noexcept
+                                     float midiNote, const NoiseSampleData* userSample, float& outL, float& outR,
+                                     float pan) noexcept
 {
+    const auto applyPan = [pan] (float& l, float& r) noexcept
+    {
+        if (std::abs (pan) > 0.001f)
+        {
+            const float angle = (juce::jlimit (-1.0f, 1.0f, pan) + 1.0f) * 0.25f * std::numbers::pi_v<float>;
+            l *= std::cos (angle) * 1.41421356f;
+            r *= std::sin (angle) * 1.41421356f;
+        }
+    };
+
     if (type == NoiseType::userSample)
     {
         if (userSample == nullptr || userSample->left.empty() || sampleFinished)
@@ -415,13 +462,14 @@ void NoiseOscillator::processSample (NoiseType type, float color, float pitchSem
             else
                 samplePos = std::fmod (samplePos, static_cast<double> (len));
         }
+        applyPan (outL, outR);
         return;
     }
 
     const auto wL = nextWhite();
     const auto wR = nextWhite();
     const auto c = juce::jlimit (0.05f, 0.98f, color);
-    const auto pitchMul = std::pow (2.0f, pitchSemi / 12.0f);
+    const auto pitchMul = std::pow (2.0f, (pitchSemi + (keytrack ? (midiNote - 60.0f) : 0.0f)) / 12.0f);
 
     switch (type)
     {
@@ -467,7 +515,65 @@ void NoiseOscillator::processSample (NoiseType type, float color, float pitchSem
             const auto click = (std::sin (kTwoPi * clickPhase) * 0.7f + wL * 0.3f) * clickEnv;
             outL = click;
             outR = click;
+            applyPan (outL, outR);
             return;
+        }
+        case NoiseType::vinylCrackle:
+        {
+            const float pop = (std::abs (wL) > (0.996f - c * 0.015f)) ? (wL * 1.4f) : 0.0f;
+            b0 = 0.992f * b0 + wL * 0.08f;
+            outL = b0 * 0.25f + pop;
+            outR = b0 * 0.25f + ((std::abs (wR) > (0.996f - c * 0.015f)) ? (wR * 1.4f) : 0.0f);
+            break;
+        }
+        case NoiseType::tapeHiss:
+        {
+            const auto hp = wL - hpPrev;
+            hpPrev = wL * 0.85f + hpPrev * 0.15f;
+            b1 += 0.22f * (hp - b1);
+            outL = b1 * 0.55f;
+            outR = (b1 * 0.45f + (wR - hpPrev) * 0.15f);
+            break;
+        }
+        case NoiseType::kickTransient:
+        {
+            const auto decay = std::exp (-1.0f / (static_cast<float> (sampleRate) * (0.004f + c * 0.028f)));
+            clickEnv *= decay;
+            const float freq = (3200.0f * clickEnv * clickEnv + 90.0f) * pitchMul;
+            clickPhase = wrap01 (clickPhase + std::clamp (freq, 40.0f, 16000.0f) / static_cast<float> (sampleRate));
+            const float sig = std::tanh ((std::sin (kTwoPi * clickPhase) * 1.3f + wL * 0.25f) * clickEnv);
+            outL = sig;
+            outR = sig;
+            applyPan (outL, outR);
+            return;
+        }
+        case NoiseType::glassAir:
+        {
+            clickPhase = wrap01 (clickPhase +
+                                 std::clamp (1200.0f * pitchMul, 80.0f, 14000.0f) / static_cast<float> (sampleRate));
+            const float shimmer =
+                std::sin (kTwoPi * clickPhase) * 0.5f + std::sin (kTwoPi * clickPhase * 2.756f) * 0.5f;
+            outL = (wL * 0.45f + shimmer * (0.5f + 0.5f * wR)) * 0.75f;
+            outR = (wR * 0.45f + shimmer * (0.5f + 0.5f * wL)) * 0.75f;
+            break;
+        }
+        case NoiseType::crowdBreath:
+        {
+            b0 = 0.96f * b0 + wL * 0.18f;
+            b1 = 0.92f * b1 + (wL - b0) * 0.25f;
+            outL = b1 * 0.75f;
+            outR = (b1 * 0.6f + (wR - b0) * 0.22f);
+            break;
+        }
+        case NoiseType::analogHum:
+        {
+            clickPhase =
+                wrap01 (clickPhase + std::clamp (60.0f * pitchMul, 20.0f, 8000.0f) / static_cast<float> (sampleRate));
+            const float hum = std::sin (kTwoPi * clickPhase) * 0.6f + std::sin (kTwoPi * clickPhase * 2.0f) * 0.25f +
+                              std::sin (kTwoPi * clickPhase * 3.0f) * 0.12f;
+            outL = hum * 0.7f + wL * 0.15f;
+            outR = hum * 0.7f + wR * 0.15f;
+            break;
         }
         case NoiseType::userSample:
         case NoiseType::count:
@@ -479,5 +585,6 @@ void NoiseOscillator::processSample (NoiseType type, float color, float pitchSem
     lp += c * ((outL + outR) * 0.5f - lp);
     outL = outL * c + lp * (1.0f - c);
     outR = outR * c + lp * (1.0f - c);
+    applyPan (outL, outR);
 }
 } // namespace subforge::dsp

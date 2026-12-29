@@ -21,8 +21,19 @@ namespace subforge::dsp
 inline constexpr int kMaxVoices = 32;
 inline constexpr int kScopeSize = 1024;
 inline constexpr int kNumEnvs = 3;
-inline constexpr int kNumLfos = 6;
+inline constexpr int kNumLfos = 8; // Serum 1 8-LFO parity!
 inline constexpr int kNumRandoms = 2;
+
+struct TuningTable
+{
+    juce::String name { "12-TET" };
+    std::array<float, 128> noteHz {};
+
+    static TuningTable make12Tet() noexcept;
+    static bool parseScala (const juce::String& sclText, const juce::String& name, TuningTable& out);
+    static bool parseTun (const juce::String& tunText, const juce::String& name, TuningTable& out);
+    float midiNoteToHz (float midiNote) const noexcept;
+};
 
 struct SynthParams
 {
@@ -58,6 +69,8 @@ struct SynthParams
     NoiseType noiseType = NoiseType::subClick;
     float noiseColor = 0.55f;
     float noisePitch = 0.0f;
+    float noisePhase = 0.0f; // Sample start offset 0..1 (Serum Noise Phase!)
+    float noisePan = 0.0f;   // -1..+1 (Serum Noise Pan!)
     bool noiseKeytrack = false;
     bool noiseOneShot = false;
     float noiseLevel = 0.25f;
@@ -110,6 +123,19 @@ public:
     void setFxOrder (const std::array<FxSlotId, kNumFxSlots>& order);
     std::array<FxSlotId, kNumFxSlots> getFxOrder() const;
 
+    // Microtuning (.scl Scala / .tun AnaMark, double-buffered for lock-free audio reads).
+    bool loadScalaFile (const juce::File& file);
+    bool loadScalaText (const juce::String& sclText, const juce::String& name);
+    bool loadTunFile (const juce::File& file);
+    bool loadTunText (const juce::String& tunText, const juce::String& name);
+    void resetTuningTo12Tet();
+    juce::String getTuningName() const;
+    float noteToHz (float midiNote) const noexcept;
+
+    // Serum 1 "Resample to OSC": renders an offline pass of the current synth state into a band-limited wavetable!
+    WavetablePtr resampleToWavetable (const SynthParams& params, double bpm, const juce::String& name,
+                                      int midiNote = 48, int numFrames = kDefaultFrames) const;
+
     // Live GUI telemetry
     int getActiveVoiceCount() const noexcept { return activeVoices.load (std::memory_order_relaxed); }
     float getMasterPeakL() const noexcept { return meterPeakL.load (std::memory_order_relaxed); }
@@ -133,6 +159,7 @@ private:
         float currentNote = 36.0f;
         float targetNote = 36.0f;
         float chaosVal = 0.5f;
+        float altVal = 0.0f; // Serum Note-On Alternate (0 or 1)
         std::uint64_t age = 0;
 
         WavetableOscillator oscA;
@@ -175,14 +202,18 @@ private:
     float pitchBendNorm = 0.0f;
     float modWheel = 0.0f;
     float aftertouch = 0.0f;
+    float mpeSlide = 0.0f; // CC 74 MPE Slide
+    bool noteAltToggle = false;
 
-    // Double-buffered LFO shapes, FX order, and Noise sample
+    // Double-buffered LFO shapes, FX order, Noise sample, and Microtuning table
     std::array<std::array<LfoShape, kNumLfos>, 2> lfoShapes {};
     std::atomic<int> activeShapeBuf { 0 };
     std::array<std::array<FxSlotId, kNumFxSlots>, 2> fxOrders {};
     std::atomic<int> activeFxOrderBuf { 0 };
     std::array<NoiseSamplePtr, 2> noiseSamples {};
     std::atomic<int> activeNoiseSampleBuf { 0 };
+    std::array<TuningTable, 2> tuningTables {};
+    std::atomic<int> activeTuningBuf { 0 };
 
     // Lock-free telemetry
     std::atomic<int> activeVoices { 0 };
