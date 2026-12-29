@@ -64,6 +64,10 @@ set(SUBFORGE_CORE_SOURCES
     source/state/Parameters.cpp
     source/state/FactoryPresets.cpp
     source/state/GenrePresets.cpp
+    source/theory/MusicTheory.cpp
+    source/theory/PatternModel.cpp
+    source/theory/MelodyGenerator.cpp
+    source/seq/ArpSequencerEngine.cpp
     source/gui/Theme.cpp
     source/gui/LookAndFeel.cpp
     source/gui/ModKnob.cpp
@@ -75,7 +79,8 @@ set(SUBFORGE_CORE_SOURCES
     source/gui/ModMatrixView.cpp
     source/gui/BassLabView.cpp
     source/gui/ParamPanel.cpp
-    source/gui/WavetableEditorView.cpp)
+    source/gui/WavetableEditorView.cpp
+    source/gui/ArpSeqView.cpp)
 
 add_library(subforge_core INTERFACE)
 target_sources(subforge_core INTERFACE ${SUBFORGE_CORE_SOURCES})
@@ -144,7 +149,8 @@ if(SUBFORGE_BUILD_TESTS)
         tests/JuceTestEnvironment.cpp
         tests/DspTests.cpp
         tests/SynthTests.cpp
-        tests/GuiTests.cpp)
+        tests/GuiTests.cpp
+        tests/SeqArpTests.cpp)
 
     juce_add_console_app(SubForgeTests PRODUCT_NAME "SubForgeTests")
     target_sources(SubForgeTests PRIVATE ${SUBFORGE_TEST_SOURCES})

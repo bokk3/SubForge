@@ -522,11 +522,13 @@ SubForgeEditor::SubForgeEditor (SubForgeProcessor& proc)
 
     // Header view tabs
     tabSynthBtn.onClick = [this] { setActiveTab (ActiveTab::synth); };
+    tabArpSeqBtn.onClick = [this] { setActiveTab (ActiveTab::arpSeq); };
     tabFxBtn.onClick = [this] { setActiveTab (ActiveTab::fxRack); };
     tabMatrixBtn.onClick = [this] { setActiveTab (ActiveTab::matrix); };
     tabWtBtn.onClick = [this] { setActiveTab (ActiveTab::wtEdit); };
     tabLabBtn.onClick = [this] { setActiveTab (ActiveTab::bassLab); };
     addAndMakeVisible (tabSynthBtn);
+    addAndMakeVisible (tabArpSeqBtn);
     addAndMakeVisible (tabFxBtn);
     addAndMakeVisible (tabMatrixBtn);
     addAndMakeVisible (tabWtBtn);
@@ -601,6 +603,7 @@ SubForgeEditor::SubForgeEditor (SubForgeProcessor& proc)
     addChildComponent (synthPage);
 
     // Secondary pages
+    arpSeqView = std::make_unique<ArpSeqView> (apvts, procRef.getArpSequencer());
     fxRackView = std::make_unique<FxRackView> (apvts, engine);
     modMatrixView = std::make_unique<ModMatrixView> (apvts, mod);
     wtEditorView = std::make_unique<WavetableEditorView> (apvts, engine);
@@ -611,6 +614,7 @@ SubForgeEditor::SubForgeEditor (SubForgeProcessor& proc)
         oscCPanel->rebuildTableMenu();
     };
     bassLabView = std::make_unique<BassLabView> (procRef, [this] { onPatchChanged(); });
+    addChildComponent (*arpSeqView);
     addChildComponent (*fxRackView);
     addChildComponent (*modMatrixView);
     addChildComponent (*wtEditorView);
@@ -659,17 +663,21 @@ void SubForgeEditor::setActiveTab (ActiveTab tab)
 {
     activeTab = tab;
     tabSynthBtn.setToggleState (tab == ActiveTab::synth, juce::dontSendNotification);
+    tabArpSeqBtn.setToggleState (tab == ActiveTab::arpSeq, juce::dontSendNotification);
     tabFxBtn.setToggleState (tab == ActiveTab::fxRack, juce::dontSendNotification);
     tabMatrixBtn.setToggleState (tab == ActiveTab::matrix, juce::dontSendNotification);
     tabWtBtn.setToggleState (tab == ActiveTab::wtEdit, juce::dontSendNotification);
     tabLabBtn.setToggleState (tab == ActiveTab::bassLab, juce::dontSendNotification);
 
     synthPage.setVisible (tab == ActiveTab::synth);
+    arpSeqView->setVisible (tab == ActiveTab::arpSeq);
     fxRackView->setVisible (tab == ActiveTab::fxRack);
     modMatrixView->setVisible (tab == ActiveTab::matrix);
     wtEditorView->setVisible (tab == ActiveTab::wtEdit);
     bassLabView->setVisible (tab == ActiveTab::bassLab);
 
+    if (tab == ActiveTab::arpSeq)
+        arpSeqView->syncFromEngine();
     if (tab == ActiveTab::matrix)
         modMatrixView->syncFromMatrix();
     if (tab == ActiveTab::bassLab)
@@ -809,6 +817,10 @@ void SubForgeEditor::refreshAllTelemetry()
         for (std::size_t i = 0; i < quickBadges.size(); ++i)
             quickBadges[i]->setActivity (mod.getSourceLevel (quickBadgeSources[i]));
     }
+    else if (activeTab == ActiveTab::arpSeq)
+    {
+        arpSeqView->refreshTelemetry();
+    }
     else if (activeTab == ActiveTab::fxRack)
     {
         fxRackView->refreshTelemetry();
@@ -893,11 +905,13 @@ void SubForgeEditor::resized()
     legatoBtn.setBounds (mlCol.removeFromTop (18));
     hIn.removeFromRight (12);
 
-    // Center navigation tabs (5 views)
-    const int tabW = std::min (92, std::max (62, (hIn.getWidth() - 20) / 5));
-    const int totalTabsW = tabW * 5 + 16;
+    // Center navigation tabs (6 views)
+    const int tabW = std::min (86, std::max (56, (hIn.getWidth() - 20) / 6));
+    const int totalTabsW = tabW * 6 + 20;
     auto tabGroup = hIn.withSizeKeepingCentre (totalTabsW, 28);
     tabSynthBtn.setBounds (tabGroup.removeFromLeft (tabW));
+    tabGroup.removeFromLeft (4);
+    tabArpSeqBtn.setBounds (tabGroup.removeFromLeft (tabW));
     tabGroup.removeFromLeft (4);
     tabFxBtn.setBounds (tabGroup.removeFromLeft (tabW));
     tabGroup.removeFromLeft (4);
@@ -918,6 +932,7 @@ void SubForgeEditor::resized()
 
     // Main Content Pages
     synthPage.setBounds (area);
+    arpSeqView->setBounds (area);
     fxRackView->setBounds (area);
     modMatrixView->setBounds (area);
     wtEditorView->setBounds (area);

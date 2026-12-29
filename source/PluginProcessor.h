@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dsp/SynthEngine.h"
+#include "seq/ArpSequencerEngine.h"
 #include "state/FactoryPresets.h"
 #include "state/Parameters.h"
 
@@ -48,6 +49,8 @@ public:
     juce::AudioProcessorValueTreeState& getParametersState() noexcept { return apvts; }
     dsp::SynthEngine& getEngine() noexcept { return engine; }
     const dsp::SynthEngine& getEngine() const noexcept { return engine; }
+    seq::ArpSequencerEngine& getArpSequencer() noexcept { return arpSequencer; }
+    const seq::ArpSequencerEngine& getArpSequencer() const noexcept { return arpSequencer; }
     juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
 
     void loadFactoryPreset (int index);
@@ -65,6 +68,8 @@ private:
     juce::AudioProcessorValueTreeState apvts;
     state::ParameterCache paramCache;
     dsp::SynthEngine engine;
+    seq::ArpSequencerEngine arpSequencer;
+    juce::MidiBuffer seqMidiScratch;
     juce::MidiKeyboardState keyboardState;
 
     int currentPreset = 0;

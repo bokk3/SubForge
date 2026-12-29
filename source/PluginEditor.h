@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "gui/ArpSeqView.h"
 #include "gui/BassLabView.h"
 #include "gui/FilterView.h"
 #include "gui/FxRackView.h"
@@ -30,6 +31,7 @@ public:
     enum class ActiveTab
     {
         synth = 0,
+        arpSeq,
         fxRack,
         matrix,
         wtEdit,
@@ -67,6 +69,7 @@ private:
     juce::TextButton randBtn { "RAND" };
 
     juce::TextButton tabSynthBtn { "SYNTH" };
+    juce::TextButton tabArpSeqBtn { "ARP / SEQ" };
     juce::TextButton tabFxBtn { "FX RACK" };
     juce::TextButton tabMatrixBtn { "MATRIX" };
     juce::TextButton tabWtBtn { "WT EDIT" };
@@ -93,6 +96,7 @@ private:
     std::vector<dsp::ModSource> quickBadgeSources;
 
     // Secondary tabs
+    std::unique_ptr<ArpSeqView> arpSeqView;
     std::unique_ptr<FxRackView> fxRackView;
     std::unique_ptr<ModMatrixView> modMatrixView;
     std::unique_ptr<WavetableEditorView> wtEditorView;

@@ -2,6 +2,14 @@
 
 All notable changes to **SubForge** are documented here.
 
+## [0.3.0] - 2026-12-29
+
+### Added — Melody Generator & Advanced Arpeggiator (`ARP / SEQ` Tab)
+- **Shared Music Theory Engine (`source/theory/`)**: Root (`C`–`B`) + 13 scales (`Major`, `Natural/Harmonic/Melodic Minor`, `Dorian`, `Phrygian`, `Phrygian Dominant`, `Lydian`, `Mixolydian`, `Major/Minor Pentatonic`, `Whole-Tone`, `Chromatic`), harmonic note classification (`Root`, `ChordTone`, `ScaleTone`, `OutOfScale`), scale-lock quantization, diatonic transposition, and chord voicing.
+- **Seeded Melody Generator & Variations**: Deterministic `uint32_t`-seeded motif generator with 1/2/4/8-bar lengths, Euclidean rhythms & syncopation, 5 melodic contours (`Rising`, `Falling`, `Arch`, `Wave`, `Call & Response`), step/leap balance, chord-tone bias on strong beats, optional chromatic passing tones, non-destructive **per-step locks**, **Mutate (0–100%)**, and 8 transformations (`A/B`, `A/A/A/B`, `Invert`, `Retrograde`, `Rotate L/R`, `Octave Jumps`, `Humanize`).
+- **Real-Time Sample-Accurate Arpeggiator & Polymetric Sequencer (`source/seq/`)**: Lock-free, zero-allocation `processBlock()` engine with double-buffered `PatternSnapshot` handoff, sample-accurate host PPQ sync + standalone fallback clock, 8 arp modes (`Up`, `Down`, `Up-Down`, `Converge`, `Diverge`, `Pedal/Thumb`, `Order Played`, `Custom Pattern`) on incoming MIDI chords or 5 internal chord progressions, per-step lanes (`Active/Rest/Tie/Slide`, Octave `-2..+2`, Velocity, Gate `5%–100%`, sample-accurate `1x–4x` Ratchets, deterministic/live Probability `0–100%`) with independent polymetric lane lengths, synced rates (`1/4`–`1/32`, dotted & triplets), swing, and automatic stuck-note protection on stop/bypass/key/mode/preset/reset changes.
+- **Colour-Coded Key UI & DAW Integration**: Dedicated `ARP / SEQ` tab with semantic scale palette (`Root`, `ChordTone`, `ScaleTone`, `OutOfScale`), key badge + interactive 12-semitone live mini-keyboard, **Scale-Fold** interactive piano-roll with 30 Hz atomic playhead & visual lock/tie/slide/ratchet/probability indicators, tabbed polymetric lane editor, 21 DAW-automatable `seq_*` APVTS parameters, full `ValueTree` state persistence, and **MIDI Drag-and-Drop** (`.mid` export via `juce::MidiFile`).
+
 ## [0.2.1] - 2026-12-29
 
 ### Added — 76 New Genre Presets & Bundled Preset Library

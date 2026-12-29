@@ -1,5 +1,8 @@
 #include "state/Parameters.h"
 
+#include "theory/MelodyGenerator.h"
+#include "theory/MusicTheory.h"
+
 namespace subforge::state
 {
 namespace
@@ -338,6 +341,53 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     // 9. FX Filter (3rd multi-mode filter in FX rack!)
     addFilterGroup (layout, "fxFlt", "FX Filter", false, static_cast<int> (dsp::FilterType::lpBpHpBlend), 2400.0f);
 
+    // 10. Melody Generator & Advanced Arpeggiator
+    {
+        auto g = std::make_unique<juce::AudioProcessorParameterGroup> ("seq", "Arp & Sequencer", "|");
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("seq_on", 1), "Arp/Seq On", false));
+        g->addChild (
+            std::make_unique<CParam> (juce::ParameterID ("seq_mode", 1), "Arp/Seq Mode", seq::arpSeqModeNames(), 0));
+        g->addChild (std::make_unique<CParam> (juce::ParameterID ("seq_root", 1), "Key Root",
+                                               theory::MusicTheory::allRootNames(), 0));
+        g->addChild (std::make_unique<CParam> (juce::ParameterID ("seq_scale", 1), "Key Scale",
+                                               theory::MusicTheory::allScaleNames(),
+                                               static_cast<int> (theory::ScaleType::naturalMinor)));
+        g->addChild (std::make_unique<CParam> (juce::ParameterID ("seq_arpDir", 1), "Arp Direction",
+                                               seq::arpDirectionNames(), 0));
+        g->addChild (std::make_unique<CParam> (juce::ParameterID ("seq_rate", 1), "Seq Rate", theory::seqRateNames(),
+                                               static_cast<int> (theory::SeqRate::sixteenth)));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("seq_swing", 1), "Seq Swing", Range (0.0f, 0.75f), 0.0f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("seq_gate", 1), "Seq Gate", Range (0.10f, 1.50f), 1.0f));
+        g->addChild (std::make_unique<IParam> (juce::ParameterID ("seq_octaves", 1), "Arp Octaves", 1, 4, 2));
+        g->addChild (std::make_unique<CParam> (juce::ParameterID ("seq_bars", 1), "Pattern Bars",
+                                               juce::StringArray { "1 Bar", "2 Bars", "4 Bars", "8 Bars" }, 0));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("seq_density", 1), "Melody Density",
+                                               Range (0.10f, 1.0f), 0.68f));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("seq_syncopation", 1), "Syncopation",
+                                               Range (0.0f, 1.0f), 0.35f));
+        g->addChild (std::make_unique<CParam> (juce::ParameterID ("seq_contour", 1), "Melody Contour",
+                                               theory::melodicContourNames(),
+                                               static_cast<int> (theory::MelodicContour::callAndResponse)));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("seq_leap", 1), "Step/Leap Balance",
+                                               Range (0.0f, 1.0f), 0.25f));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("seq_chordBias", 1), "Chord Tone Bias",
+                                               Range (0.0f, 1.0f), 0.78f));
+        g->addChild (std::make_unique<FParam> (juce::ParameterID ("seq_chromatic", 1), "Chromatic Passing",
+                                               Range (0.0f, 0.35f), 0.0f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("seq_mutate", 1), "Mutate Amount", Range (0.0f, 1.0f), 0.35f));
+        g->addChild (
+            std::make_unique<FParam> (juce::ParameterID ("seq_humanize", 1), "Humanize", Range (0.0f, 1.0f), 0.20f));
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("seq_syncHost", 1), "Sync to Host", true));
+        g->addChild (std::make_unique<BParam> (juce::ParameterID ("seq_detProb", 1), "Deterministic Prob", true));
+        g->addChild (std::make_unique<CParam> (juce::ParameterID ("seq_chordProg", 1), "Chord Progression",
+                                               seq::chordProgressionNames(),
+                                               static_cast<int> (seq::ChordProgressionPreset::darkMinor)));
+        layout.add (std::move (g));
+    }
+
     return layout;
 }
 
@@ -517,6 +567,19 @@ void ParameterCache::bind (juce::AudioProcessorValueTreeState& apvts)
     eqHigh = p ("fx_eqHigh");
     monoBelow = p ("fx_monoBelow");
     limiterOn = p ("fx_limiterOn");
+
+    seqOn = p ("seq_on");
+    seqMode = p ("seq_mode");
+    seqRoot = p ("seq_root");
+    seqScale = p ("seq_scale");
+    seqArpDir = p ("seq_arpDir");
+    seqRate = p ("seq_rate");
+    seqSwing = p ("seq_swing");
+    seqGate = p ("seq_gate");
+    seqOctaves = p ("seq_octaves");
+    seqSyncHost = p ("seq_syncHost");
+    seqDetProb = p ("seq_detProb");
+    seqChordProg = p ("seq_chordProg");
 }
 
 dsp::SynthParams ParameterCache::snapshot() const noexcept
@@ -713,5 +776,28 @@ dsp::SynthParams ParameterCache::snapshot() const noexcept
     s.fx.limiterOn = get (limiterOn, 1.0f) >= 0.5f;
 
     return s;
+}
+
+seq::ArpSeqParams ParameterCache::snapshotArpSeq() const noexcept
+{
+    seq::ArpSeqParams p;
+    p.enabled = get (seqOn, 0.0f) >= 0.5f;
+    p.mode = static_cast<seq::ArpSeqMode> (
+        juce::jlimit (0, static_cast<int> (seq::ArpSeqMode::count) - 1, juce::roundToInt (get (seqMode, 0.0f))));
+    p.key.root = juce::jlimit (0, 11, juce::roundToInt (get (seqRoot, 0.0f)));
+    p.key.scale = static_cast<theory::ScaleType> (
+        juce::jlimit (0, static_cast<int> (theory::ScaleType::count) - 1, juce::roundToInt (get (seqScale, 1.0f))));
+    p.arpDirection = static_cast<seq::ArpDirection> (
+        juce::jlimit (0, static_cast<int> (seq::ArpDirection::count) - 1, juce::roundToInt (get (seqArpDir, 0.0f))));
+    p.rate = static_cast<theory::SeqRate> (
+        juce::jlimit (0, static_cast<int> (theory::SeqRate::count) - 1, juce::roundToInt (get (seqRate, 6.0f))));
+    p.swing = juce::jlimit (0.0f, 0.75f, get (seqSwing, 0.0f));
+    p.gateScale = juce::jlimit (0.10f, 1.50f, get (seqGate, 1.0f));
+    p.octaveRange = juce::jlimit (1, 4, juce::roundToInt (get (seqOctaves, 2.0f)));
+    p.syncToHost = get (seqSyncHost, 1.0f) >= 0.5f;
+    p.deterministicProb = get (seqDetProb, 1.0f) >= 0.5f;
+    p.chordProgression = static_cast<seq::ChordProgressionPreset> (juce::jlimit (
+        0, static_cast<int> (seq::ChordProgressionPreset::count) - 1, juce::roundToInt (get (seqChordProg, 2.0f))));
+    return p;
 }
 } // namespace subforge::state

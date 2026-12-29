@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dsp/SynthEngine.h"
+#include "seq/ArpSequencerEngine.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -16,6 +17,7 @@ struct ParameterCache
 {
     void bind (juce::AudioProcessorValueTreeState& apvts);
     dsp::SynthParams snapshot() const noexcept;
+    seq::ArpSeqParams snapshotArpSeq() const noexcept;
 
 private:
     float get (const std::atomic<float>* p, float fallback = 0.0f) const noexcept
@@ -196,5 +198,19 @@ private:
     std::atomic<float>* eqHigh = nullptr;
     std::atomic<float>* monoBelow = nullptr;
     std::atomic<float>* limiterOn = nullptr;
+
+    // Arp & Melody Sequencer
+    std::atomic<float>* seqOn = nullptr;
+    std::atomic<float>* seqMode = nullptr;
+    std::atomic<float>* seqRoot = nullptr;
+    std::atomic<float>* seqScale = nullptr;
+    std::atomic<float>* seqArpDir = nullptr;
+    std::atomic<float>* seqRate = nullptr;
+    std::atomic<float>* seqSwing = nullptr;
+    std::atomic<float>* seqGate = nullptr;
+    std::atomic<float>* seqOctaves = nullptr;
+    std::atomic<float>* seqSyncHost = nullptr;
+    std::atomic<float>* seqDetProb = nullptr;
+    std::atomic<float>* seqChordProg = nullptr;
 };
 } // namespace subforge::state

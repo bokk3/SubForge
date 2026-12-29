@@ -19,11 +19,14 @@ SubForgeProcessor::SubForgeProcessor()
 void SubForgeProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
+    arpSequencer.prepare (sampleRate, samplesPerBlock);
+    seqMidiScratch.ensureSize (4096);
 }
 
 void SubForgeProcessor::releaseResources()
 {
     engine.reset();
+    arpSequencer.reset();
 }
 
 bool SubForgeProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -38,14 +41,33 @@ void SubForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     keyboardState.processNextMidiBuffer (midiMessages, 0, buffer.getNumSamples(), true);
 
-    double bpm = 140.0;
+    seq::TransportInfo transport;
+    transport.bpm = 140.0;
     if (auto* ph = getPlayHead())
+    {
         if (const auto pos = ph->getPosition(); pos.hasValue())
+        {
             if (const auto hostBpm = pos->getBpm(); hostBpm.hasValue() && *hostBpm > 20.0)
-                bpm = *hostBpm;
+                transport.bpm = *hostBpm;
+            if (const auto ppq = pos->getPpqPosition(); ppq.hasValue())
+            {
+                transport.ppqPosition = *ppq;
+                transport.hasPpq = true;
+            }
+            transport.isPlaying = pos->getIsPlaying();
+            if (const auto sig = pos->getTimeSignature(); sig.hasValue())
+            {
+                transport.timeSigNum = std::max (1, sig->numerator);
+                transport.timeSigDen = std::max (1, sig->denominator);
+            }
+        }
+    }
+
+    const auto seqParams = paramCache.snapshotArpSeq();
+    arpSequencer.processBlock (midiMessages, seqMidiScratch, buffer.getNumSamples(), seqParams, transport);
 
     const auto params = paramCache.snapshot();
-    engine.renderBlock (buffer, midiMessages, params, bpm);
+    engine.renderBlock (buffer, seqMidiScratch, params, transport.bpm);
 
     const auto elapsedMs = juce::Time::getMillisecondCounterHiRes() - t0;
     const auto budgetMs = static_cast<double> (buffer.getNumSamples()) / std::max (8000.0, getSampleRate()) * 1000.0;
@@ -98,12 +120,14 @@ void SubForgeProcessor::loadFactoryPreset (int index)
     currentPreset = juce::jlimit (0, static_cast<int> (list.size()) - 1, index);
     const auto& preset = list[static_cast<std::size_t> (currentPreset)];
     state::applyPreset (preset, apvts, engine);
+    arpSequencer.requestPanicAndReset();
     presetName = preset.name;
 }
 
 void SubForgeProcessor::initPatch()
 {
     state::resetToInit (apvts, engine);
+    arpSequencer.requestPanicAndReset();
     presetName = "Init Patch";
 }
 
@@ -152,6 +176,7 @@ juce::ValueTree SubForgeProcessor::buildStateTree()
         fxOrderTree.setProperty ("s" + juce::String (i), static_cast<int> (order[static_cast<std::size_t> (i)]),
                                  nullptr);
     root.appendChild (fxOrderTree, nullptr);
+    root.appendChild (arpSequencer.getPatternSnapshot().toValueTree(), nullptr);
 
     return root;
 }
@@ -212,6 +237,14 @@ void SubForgeProcessor::applyStateTree (const juce::ValueTree& root)
                 order[static_cast<std::size_t> (i)] = static_cast<dsp::FxSlotId> (v);
         }
         engine.setFxOrder (order);
+    }
+
+    if (const auto seqTree = root.getChildWithName ("ArpSeqPattern"); seqTree.isValid())
+    {
+        theory::PatternSnapshot restored;
+        restored.fromValueTree (seqTree);
+        arpSequencer.publishPattern (restored);
+        arpSequencer.requestPanicAndReset();
     }
 }
 

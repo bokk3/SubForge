@@ -5,7 +5,7 @@
 
 using namespace subforge;
 
-TEST_CASE ("SubForgeEditor constructs, switches all 5 tabs, resizes, and destroys cleanly", "[gui]")
+TEST_CASE ("SubForgeEditor constructs, switches all 6 tabs, resizes, and destroys cleanly", "[gui]")
 {
     SubForgeProcessor proc;
     proc.prepareToPlay (48000.0, 512);
@@ -16,8 +16,8 @@ TEST_CASE ("SubForgeEditor constructs, switches all 5 tabs, resizes, and destroy
     REQUIRE (editor != nullptr);
 
     for (auto tab :
-         { SubForgeEditor::ActiveTab::synth, SubForgeEditor::ActiveTab::fxRack, SubForgeEditor::ActiveTab::matrix,
-           SubForgeEditor::ActiveTab::wtEdit, SubForgeEditor::ActiveTab::bassLab })
+         { SubForgeEditor::ActiveTab::synth, SubForgeEditor::ActiveTab::arpSeq, SubForgeEditor::ActiveTab::fxRack,
+           SubForgeEditor::ActiveTab::matrix, SubForgeEditor::ActiveTab::wtEdit, SubForgeEditor::ActiveTab::bassLab })
     {
         editor->setActiveTab (tab);
         editor->setSize (1320, 820);
