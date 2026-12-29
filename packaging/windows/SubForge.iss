@@ -34,6 +34,7 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
+UsedUserAreasWarning=no
 UninstallDisplayName={#AppName} {#AppVersion}
 LicenseFile={#RepoRoot}\THIRD_PARTY_NOTICES.md
 

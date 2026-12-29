@@ -2,6 +2,17 @@
 
 All notable changes to **SubForge** are documented here.
 
+## [0.2.1] - 2026-12-29
+
+### Added — 76 New Genre Presets & Bundled Preset Library
+- **116 Curated Factory Presets (15 categories)**: Added 76 handcrafted presets across 10 new studio genre banks — **Trap**, **Hardcore**, **Hard Bass**, **Tek**, **Techno & Acid**, **Hardstyle**, **Bunker**, **Forest**, **Neuro & DnB**, and **Rave & Breakbeat** — with Macro 1–4 performance mappings, custom MSEG LFO shapes (Reverse Bass swell, Offbeat Pump, Forest Squelch, Gate Chop, Dub Siren), and custom FX chain routing (including a true Reverb → Distortion → LP24 Berghain Rumble).
+- **Updated Studio Preset Browser**: Wrapped category filter pills in `BASS LAB` and synced the header preset menu so all 15 categories are immediately accessible.
+- **Bundled `.sfpreset` Library (`presets/`)**: All 10 genre banks (76 `.sfpreset` files) are now tracked in the repository and automatically installed by both the Windows (`Documents\SubForge Presets`) and macOS (`/Library/Application Support/SubForgeAudio/SubForge/Presets`) installers.
+
+### Fixed & Improved — Performance & Wine Compatibility
+- **Lower Idle & Active GUI CPU Usage**: Cut GUI repaint rate from 45 Hz to 30 Hz, added dirty-checking to peak meter, status bar, `FilterView`, `EnvelopeView`, and `WavetableView`, enabled `setBufferedToImage(true)` on 3D wavetable views, and precomputed the Hann window + skipped idle 1024-pt FFT/repaints in `ScopeSpectrum` when silent (~9× lower idle GUI CPU).
+- **Wine / Linux Compatibility**: Flush pending repaints on active `ComponentPeer`s when running under Wine (`juce::juce_isRunningInWine()`), fixing blank white plugin windows caused by Wine's unimplemented `dxgi_output_WaitForVBlank()` stub without requiring DXVK overrides.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added — Serum 1 + Vital Full Feature Parity
