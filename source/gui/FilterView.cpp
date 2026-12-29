@@ -191,7 +191,22 @@ void FilterView::refreshTelemetry() noexcept
     mix2->refreshTelemetry();
     key2->refreshTelemetry();
     pan2->refreshTelemetry();
-    repaint (graphBounds.toNearestInt().expanded (2));
+
+    const dsp::FilterParams cur[2] { readFilterParams (0, true), readFilterParams (1, true) };
+    auto differs = [] (const dsp::FilterParams& a, const dsp::FilterParams& b) noexcept
+    {
+        return a.enabled != b.enabled || a.type != b.type || std::abs (a.cutoffHz - b.cutoffHz) > 0.5f ||
+               std::abs (a.resonance - b.resonance) > 0.003f || std::abs (a.drive - b.drive) > 0.003f ||
+               std::abs (a.morph - b.morph) > 0.003f || std::abs (a.mix - b.mix) > 0.003f;
+    };
+
+    if (! hasLastGraphParams || differs (cur[0], lastGraphParams[0]) || differs (cur[1], lastGraphParams[1]))
+    {
+        lastGraphParams[0] = cur[0];
+        lastGraphParams[1] = cur[1];
+        hasLastGraphParams = true;
+        repaint (graphBounds.toNearestInt().expanded (2));
+    }
 }
 
 void FilterView::resized()

@@ -18,13 +18,33 @@ WavetableView::WavetableView (juce::AudioProcessorValueTreeState& apvts, const d
     , specModeParam (apvts.getRawParameterValue (oscPrefix + "_specMode"))
     , specParam (apvts.getRawParameterValue (oscPrefix + "_spec"))
 {
+    setBufferedToImage (true);
     setMouseCursor (juce::MouseCursor::UpDownLeftRightResizeCursor);
 }
 
 void WavetableView::setModulatedPos (float modOffset) noexcept
 {
-    if (std::abs (modOffset - liveModPos) > 0.004f)
+    const int tableIdx = tableParam != nullptr ? juce::roundToInt (tableParam->load (std::memory_order_relaxed)) : 0;
+    const float basePos = posParam != nullptr ? posParam->load (std::memory_order_relaxed) : 0.0f;
+    const int warpMode =
+        warpModeParam != nullptr ? juce::roundToInt (warpModeParam->load (std::memory_order_relaxed)) : 0;
+    const float warpAmt = warpParam != nullptr ? warpParam->load (std::memory_order_relaxed) : 0.0f;
+    const int specMode =
+        specModeParam != nullptr ? juce::roundToInt (specModeParam->load (std::memory_order_relaxed)) : 0;
+    const float specAmt = specParam != nullptr ? specParam->load (std::memory_order_relaxed) : 0.0f;
+
+    const bool changed = (tableIdx != lastTableIdx) || (warpMode != lastWarpMode) || (specMode != lastSpecMode) ||
+                         (std::abs (basePos - lastBasePos) > 0.002f) || (std::abs (warpAmt - lastWarpAmt) > 0.002f) ||
+                         (std::abs (specAmt - lastSpecAmt) > 0.002f) || (std::abs (modOffset - liveModPos) > 0.004f);
+
+    if (changed)
     {
+        lastTableIdx = tableIdx;
+        lastBasePos = basePos;
+        lastWarpMode = warpMode;
+        lastWarpAmt = warpAmt;
+        lastSpecMode = specMode;
+        lastSpecAmt = specAmt;
         liveModPos = modOffset;
         repaint();
     }

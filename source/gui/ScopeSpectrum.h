@@ -43,9 +43,11 @@ private:
     static constexpr int kFftOrder = 10; // 1024 samples == dsp::kScopeSize
     juce::dsp::FFT fft { kFftOrder };
     std::array<float, dsp::kScopeSize> scopeSamples {};
+    std::array<float, dsp::kScopeSize> hannWindow {};
     std::array<float, dsp::kScopeSize * 2> fftWork {};
     std::array<float, dsp::kScopeSize / 2> smoothedDb {};
     float smoothedCorr = 1.0f;
+    bool spectrumSettled = true;
 
     juce::TextButton dualBtn { "DUAL" };
     juce::TextButton scopeBtn { "SCOPE" };

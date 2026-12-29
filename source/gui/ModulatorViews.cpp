@@ -100,7 +100,25 @@ void EnvelopeView::refreshTelemetry() noexcept
     const auto u = static_cast<std::size_t> (selected);
     const std::array<dsp::ModSource, 3> sources { dsp::ModSource::env1, dsp::ModSource::env2, dsp::ModSource::env3 };
     badges[u]->setActivity (matrix.getSourceLevel (sources[u]));
-    repaint (graphBounds.toNearestInt().expanded (2));
+
+    const auto& s = sets[u];
+    auto load = [] (const std::atomic<float>* p) noexcept
+    { return p != nullptr ? p->load (std::memory_order_relaxed) : 0.0f; };
+    const std::array<float, 6> cur { load (s.rawAtt), load (s.rawHold), load (s.rawDec),
+                                     load (s.rawSus), load (s.rawRel),  load (s.rawCurve) };
+
+    bool changed = ! hasLastEnvParams || selected != lastSelectedEnv;
+    for (std::size_t i = 0; ! changed && i < cur.size(); ++i)
+        if (std::abs (cur[i] - lastEnvParams[i]) > 0.001f)
+            changed = true;
+
+    if (changed)
+    {
+        lastEnvParams = cur;
+        lastSelectedEnv = selected;
+        hasLastEnvParams = true;
+        repaint (graphBounds.toNearestInt().expanded (2));
+    }
 }
 
 void EnvelopeView::resized()

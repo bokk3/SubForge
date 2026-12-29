@@ -40,6 +40,8 @@ private:
 
     int activeFilter = 0; // 0 = Filter 1, 1 = Filter 2
     bool draggingGraph = false;
+    bool hasLastGraphParams = false;
+    dsp::FilterParams lastGraphParams[2] {};
     juce::Rectangle<float> graphBounds;
 
     // Raw pointers for 60 FPS curve rendering

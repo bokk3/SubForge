@@ -31,6 +31,9 @@ private:
 
     dsp::ModMatrix& matrix;
     int selected = 0;
+    bool hasLastEnvParams = false;
+    int lastSelectedEnv = -1;
+    std::array<float, 6> lastEnvParams {};
     juce::Rectangle<float> graphBounds;
 
     std::array<juce::TextButton, dsp::kNumEnvs> tabs;

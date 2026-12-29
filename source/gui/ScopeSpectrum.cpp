@@ -11,6 +11,12 @@ ScopeSpectrum::ScopeSpectrum (const dsp::SynthEngine& synthEngine)
 {
     smoothedDb.fill (-90.0f);
 
+    constexpr int N = dsp::kScopeSize;
+    constexpr float twoPi = 2.0f * std::numbers::pi_v<float>;
+    for (int i = 0; i < N; ++i)
+        hannWindow[static_cast<std::size_t> (i)] =
+            0.5f * (1.0f - std::cos (twoPi * static_cast<float> (i) / static_cast<float> (N - 1)));
+
     dualBtn.onClick = [this] { setDisplayMode (DisplayMode::dual); };
     scopeBtn.onClick = [this] { setDisplayMode (DisplayMode::scopeOnly); };
     specBtn.onClick = [this] { setDisplayMode (DisplayMode::spectrumOnly); };
@@ -33,15 +39,42 @@ void ScopeSpectrum::setDisplayMode (DisplayMode m)
 void ScopeSpectrum::refresh()
 {
     engine.copyScopeSamples (scopeSamples);
+
+    float maxAbs = 0.0f;
+    for (const float s : scopeSamples)
+        maxAbs = std::max (maxAbs, std::abs (s));
+
+    const float prevCorr = smoothedCorr;
     smoothedCorr += 0.22f * (engine.getCorrelation() - smoothedCorr);
+    const bool corrChanged = std::abs (smoothedCorr - prevCorr) > 0.005f;
+
+    if (maxAbs < 1.0e-5f && spectrumSettled && ! corrChanged)
+        return;
+
+    constexpr int N = dsp::kScopeSize;
+    if (maxAbs < 1.0e-5f)
+    {
+        bool stillDecaying = false;
+        for (float& db : smoothedDb)
+        {
+            db += 0.18f * (-90.0f - db);
+            if (db > -89.5f)
+                stillDecaying = true;
+            else
+                db = -90.0f;
+        }
+        spectrumSettled = ! stillDecaying;
+        repaint();
+        return;
+    }
+
+    spectrumSettled = false;
 
     // Window and compute 1024-pt real FFT
-    constexpr int N = dsp::kScopeSize;
-    constexpr float twoPi = 2.0f * std::numbers::pi_v<float>;
     for (int i = 0; i < N; ++i)
     {
-        const float w = 0.5f * (1.0f - std::cos (twoPi * static_cast<float> (i) / static_cast<float> (N - 1)));
-        fftWork[static_cast<std::size_t> (i)] = scopeSamples[static_cast<std::size_t> (i)] * w;
+        const auto u = static_cast<std::size_t> (i);
+        fftWork[u] = scopeSamples[u] * hannWindow[u];
     }
     std::fill (fftWork.begin() + N, fftWork.end(), 0.0f);
     fft.performFrequencyOnlyForwardTransform (fftWork.data());

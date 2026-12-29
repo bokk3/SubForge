@@ -37,6 +37,12 @@ private:
     std::atomic<float>* specParam = nullptr;
 
     float liveModPos = 0.0f;
+    int lastTableIdx = -1;
+    float lastBasePos = -1.0f;
+    int lastWarpMode = -1;
+    float lastWarpAmt = -1.0f;
+    int lastSpecMode = -1;
+    float lastSpecAmt = -1.0f;
     float dragStartPos = 0.0f;
     float dragStartWarp = 0.0f;
     juce::Point<float> dragStart;

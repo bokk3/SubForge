@@ -109,6 +109,10 @@ private:
     juce::Rectangle<float> statusRect;
     float smoothedPeakL = 0.0f;
     float smoothedPeakR = 0.0f;
+    int lastStatusVoices = -1;
+    int lastStatusCpuTenths = -1;
+    int lastStatusSampleRate = -1;
+    int statusTickCounter = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SubForgeEditor)
 };

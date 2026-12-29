@@ -6,6 +6,13 @@
 #include <algorithm>
 #include <cmath>
 
+#if JUCE_WINDOWS
+namespace juce
+{
+extern bool juce_isRunningInWine();
+}
+#endif
+
 namespace subforge
 {
 namespace
@@ -165,6 +172,7 @@ public:
     {
         populateTableMenu();
         syncDropdowns();
+        wtView->repaint();
     }
 
     void refreshTelemetry()
@@ -638,7 +646,7 @@ SubForgeEditor::SubForgeEditor (SubForgeProcessor& proc)
     setResizeLimits (1120, 700, 1920, 1200);
     setSize (1320, 820);
 
-    startTimerHz (45);
+    startTimerHz (30);
 }
 
 SubForgeEditor::~SubForgeEditor()
@@ -773,10 +781,16 @@ void SubForgeEditor::showPresetMenu()
 void SubForgeEditor::refreshAllTelemetry()
 {
     auto& engine = procRef.getEngine();
+    const float prevPeakL = smoothedPeakL;
+    const float prevPeakR = smoothedPeakR;
     const float pkL = engine.getMasterPeakL();
     const float pkR = engine.getMasterPeakR();
-    smoothedPeakL = pkL > smoothedPeakL ? pkL : smoothedPeakL * 0.86f;
-    smoothedPeakR = pkR > smoothedPeakR ? pkR : smoothedPeakR * 0.86f;
+    smoothedPeakL = pkL > smoothedPeakL ? pkL : smoothedPeakL * 0.82f;
+    smoothedPeakR = pkR > smoothedPeakR ? pkR : smoothedPeakR * 0.82f;
+    if (smoothedPeakL < 0.002f)
+        smoothedPeakL = 0.0f;
+    if (smoothedPeakR < 0.002f)
+        smoothedPeakR = 0.0f;
 
     glideKnob->refreshTelemetry();
     masterKnob->refreshTelemetry();
@@ -809,13 +823,40 @@ void SubForgeEditor::refreshAllTelemetry()
         bassLabView->refreshTelemetry();
     }
 
-    repaint (peakMeterRect.toNearestInt().expanded (3));
-    repaint (statusRect.toNearestInt());
+    if (std::abs (smoothedPeakL - prevPeakL) > 0.002f || std::abs (smoothedPeakR - prevPeakR) > 0.002f)
+        repaint (peakMeterRect.toNearestInt().expanded (3));
+
+    if (++statusTickCounter >= 8)
+    {
+        statusTickCounter = 0;
+        const int voices = engine.getActiveVoiceCount();
+        const int cpuTenths = juce::roundToInt (procRef.getCpuLoad() * 1000.0f);
+        const int sr = juce::roundToInt (procRef.getSampleRate() > 0.0 ? procRef.getSampleRate() : 48000.0);
+        if (voices != lastStatusVoices || cpuTenths != lastStatusCpuTenths || sr != lastStatusSampleRate)
+        {
+            lastStatusVoices = voices;
+            lastStatusCpuTenths = cpuTenths;
+            lastStatusSampleRate = sr;
+            repaint (statusRect.toNearestInt());
+        }
+    }
 }
 
 void SubForgeEditor::timerCallback()
 {
     refreshAllTelemetry();
+
+#if JUCE_WINDOWS
+    // Wine's builtin dxgi_output_WaitForVBlank() is an unimplemented stub, so JUCE 9's GDI software renderer
+    // never receives VBlank callbacks and stays blank unless pending repaints are flushed on the message thread.
+    if (juce::juce_isRunningInWine())
+    {
+        for (int i = juce::ComponentPeer::getNumPeers(); --i >= 0;)
+            if (i < juce::ComponentPeer::getNumPeers())
+                if (auto* peer = juce::ComponentPeer::getPeer (i))
+                    peer->performAnyPendingRepaintsNow();
+    }
+#endif
 }
 
 void SubForgeEditor::resized()
