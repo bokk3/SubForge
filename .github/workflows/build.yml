@@ -169,6 +169,7 @@ jobs:
             build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/VST3
             build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/AU
             build/${{ env.PLUGIN_NAME }}_artefacts/${{ env.BUILD_TYPE }}/Standalone
+            presets
             dist
           if-no-files-found: ignore
 

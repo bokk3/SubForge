@@ -1028,6 +1028,8 @@ std::vector<BassPreset> buildFactoryPresets()
                         { MS::env2, MD::filter1Cutoff, 0.36f, false, true } },
                       { LP::neuroGate, LP::wobble, LP::pluck, LP::sine, LP::stepBass, LP::sawDown } });
 
+    appendGenrePresets (list);
+
     return list;
 }
 } // namespace
@@ -1036,6 +1038,16 @@ const std::vector<BassPreset>& factoryPresets()
 {
     static const std::vector<BassPreset> presets = buildFactoryPresets();
     return presets;
+}
+
+const juce::StringArray& factoryPresetCategories()
+{
+    static const juce::StringArray cats { "Neuro & DnB",    "Dubstep",    "Techno & Acid",
+                                          "House & Garage", "Clean Subs", "Leads & Plucks",
+                                          "Pads & Atmos",   "Trap",       "Hardcore",
+                                          "Hard Bass",      "Tek",        "Hardstyle",
+                                          "Bunker",         "Forest",     "Rave & Breakbeat" };
+    return cats;
 }
 
 void resetToInit (juce::AudioProcessorValueTreeState& apvts, dsp::SynthEngine& engine)
@@ -1065,6 +1077,20 @@ void applyPreset (const BassPreset& preset, juce::AudioProcessorValueTreeState& 
 
     for (int l = 0; l < dsp::kNumLfos; ++l)
         engine.setLfoShape (l, dsp::LfoShape::makePreset (preset.lfoShapes[static_cast<std::size_t> (l)]));
+
+    for (const auto& [idx, nodes] : preset.customLfos)
+    {
+        if (! juce::isPositiveAndBelow (idx, dsp::kNumLfos) || nodes.size() < 2)
+            continue;
+        dsp::LfoShape custom;
+        custom.numNodes = std::min (dsp::kMaxLfoNodes, static_cast<int> (nodes.size()));
+        for (int n = 0; n < custom.numNodes; ++n)
+            custom.nodes[static_cast<std::size_t> (n)] = nodes[static_cast<std::size_t> (n)];
+        engine.setLfoShape (idx, custom);
+    }
+
+    if (preset.fxOrder.has_value())
+        engine.setFxOrder (*preset.fxOrder);
 }
 
 void randomizeBassPatch (juce::AudioProcessorValueTreeState& apvts, dsp::SynthEngine& engine, juce::Random& rng)

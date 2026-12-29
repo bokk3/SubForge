@@ -94,8 +94,8 @@ BassLabView::BassLabView (SubForgeProcessor& proc, std::function<void()> onPatch
     searchBox.onTextChange = [this] { rebuildPresetButtons(); };
     addAndMakeVisible (searchBox);
 
-    const juce::StringArray cats { "ALL",        "Neuro & DnB",    "Dubstep",     "Techno & Acid", "House & Garage",
-                                   "Clean Subs", "Leads & Plucks", "Pads & Atmos" };
+    juce::StringArray cats { "ALL" };
+    cats.addArray (state::factoryPresetCategories());
     for (const auto& c : cats)
     {
         auto btn = std::make_unique<juce::TextButton> (c.toUpperCase());
@@ -207,30 +207,33 @@ void BassLabView::resized()
     // Preset browser card layout
     auto bc = area.reduced (14, 10);
     auto hdr = bc.removeFromTop (26);
-    hdr.removeFromLeft (175); // title
+    hdr.removeFromLeft (195); // title
     loadPresetBtn.setBounds (hdr.removeFromRight (54));
     hdr.removeFromRight (4);
     savePresetBtn.setBounds (hdr.removeFromRight (54));
     hdr.removeFromRight (6);
-    searchBox.setBounds (hdr.removeFromRight (160));
-    hdr.removeFromRight (8);
+    searchBox.setBounds (hdr.removeFromRight (190));
 
+    bc.removeFromTop (6);
+    constexpr int pillH = 22;
+    constexpr int pillGapX = 4;
+    constexpr int pillGapY = 4;
+    int px = bc.getX();
+    int py = bc.getY();
+    const int maxX = bc.getRight();
     for (auto& cb : categoryButtons)
     {
-        const int w = std::min (108, std::max (46, cb->getButtonText().length() * 6 + 18));
-        if (hdr.getWidth() >= w)
+        const int w = std::min (122, std::max (40, cb->getButtonText().length() * 6 + 16));
+        if (px > bc.getX() && px + w > maxX)
         {
-            cb->setVisible (true);
-            cb->setBounds (hdr.removeFromLeft (w));
-            hdr.removeFromLeft (4);
+            px = bc.getX();
+            py += pillH + pillGapY;
         }
-        else
-        {
-            cb->setVisible (false);
-        }
+        cb->setVisible (true);
+        cb->setBounds (px, py, w, pillH);
+        px += w + pillGapX;
     }
-
-    bc.removeFromTop (8);
+    bc.removeFromTop ((py - bc.getY()) + pillH + 6);
     presetViewport.setBounds (bc);
 
     constexpr int cols = 4;
@@ -262,7 +265,7 @@ void BassLabView::paint (juce::Graphics& g)
     auto bh = browserCard.toNearestInt().reduced (14, 10).removeFromTop (26);
     g.setFont (theme::semiBoldFont (13.0f));
     g.setColour (theme::lime);
-    g.drawText ("STUDIO PRESET BANK (" + juce::String (state::factoryPresets().size()) + ")", bh.removeFromLeft (175),
+    g.drawText ("STUDIO PRESET BANK (" + juce::String (state::factoryPresets().size()) + ")", bh.removeFromLeft (195),
                 juce::Justification::centredLeft);
 }
 } // namespace subforge

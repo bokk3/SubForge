@@ -699,8 +699,7 @@ void SubForgeEditor::showPresetMenu()
 {
     juce::PopupMenu menu;
     const auto& presets = state::factoryPresets();
-    const juce::StringArray categories { "Neuro & DnB", "Dubstep",        "Techno & Acid", "House & Garage",
-                                         "Clean Subs",  "Leads & Plucks", "Pads & Atmos" };
+    const auto& categories = state::factoryPresetCategories();
 
     for (const auto& cat : categories)
     {

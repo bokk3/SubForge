@@ -43,18 +43,18 @@ float renderNoteRms (SubForgeProcessor& proc, int midiNote, int blocks = 12, int
 }
 } // namespace
 
-TEST_CASE ("SubForgeProcessor renders all 40 factory presets without NaN or silence", "[synth][presets]")
+TEST_CASE ("SubForgeProcessor renders all factory presets without NaN or silence", "[synth][presets]")
 {
     SubForgeProcessor proc;
     proc.prepareToPlay (48000.0, 512);
 
     const auto& presets = state::factoryPresets();
-    REQUIRE (presets.size() == 40);
+    REQUIRE (presets.size() == 116);
 
     for (int i = 0; i < static_cast<int> (presets.size()); ++i)
     {
         proc.loadFactoryPreset (i);
-        const float rms = renderNoteRms (proc, 48, 10, 512);
+        const float rms = renderNoteRms (proc, 48, 12, 512);
         INFO ("Preset #" << i << ": " << presets[static_cast<std::size_t> (i)].name);
         REQUIRE (rms > 0.002f);
         REQUIRE (rms < 4.0f);

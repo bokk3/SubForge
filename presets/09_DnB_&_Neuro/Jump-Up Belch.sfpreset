@@ -1,0 +1,307 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<SubForgePatch version="2" presetName="Jump-Up Belch" presetIndex="0">
+  <SubForgeState>
+    <PARAM id="env1_att" value="0.003999998793005943"/>
+    <PARAM id="env1_curve" value="-0.3500000238418579"/>
+    <PARAM id="env1_dec" value="0.4200000166893005"/>
+    <PARAM id="env1_hold" value="0.0"/>
+    <PARAM id="env1_rel" value="0.0899999812245369"/>
+    <PARAM id="env1_sus" value="0.8500000238418579"/>
+    <PARAM id="env2_att" value="0.002000000793486834"/>
+    <PARAM id="env2_curve" value="-0.3500000238418579"/>
+    <PARAM id="env2_dec" value="0.4200000166893005"/>
+    <PARAM id="env2_hold" value="0.0"/>
+    <PARAM id="env2_rel" value="0.0899999812245369"/>
+    <PARAM id="env2_sus" value="0.25"/>
+    <PARAM id="env3_att" value="0.001000000047497451"/>
+    <PARAM id="env3_curve" value="-0.3500000238418579"/>
+    <PARAM id="env3_dec" value="0.04500000551342964"/>
+    <PARAM id="env3_hold" value="0.0"/>
+    <PARAM id="env3_rel" value="0.0899999812245369"/>
+    <PARAM id="env3_sus" value="0.0"/>
+    <PARAM id="flt1_cutoff" value="519.9999389648438"/>
+    <PARAM id="flt1_drive" value="0.5600000023841858"/>
+    <PARAM id="flt1_keytrack" value="0.0"/>
+    <PARAM id="flt1_mix" value="1.0"/>
+    <PARAM id="flt1_morph" value="0.449999988079071"/>
+    <PARAM id="flt1_on" value="1.0"/>
+    <PARAM id="flt1_pan" value="0.0"/>
+    <PARAM id="flt1_res" value="0.7400000095367432"/>
+    <PARAM id="flt1_type" value="10.0"/>
+    <PARAM id="flt2_cutoff" value="850.0001220703125"/>
+    <PARAM id="flt2_drive" value="0.1800000071525574"/>
+    <PARAM id="flt2_keytrack" value="0.0"/>
+    <PARAM id="flt2_mix" value="1.0"/>
+    <PARAM id="flt2_morph" value="0.449999988079071"/>
+    <PARAM id="flt2_on" value="0.0"/>
+    <PARAM id="flt2_pan" value="0.0"/>
+    <PARAM id="flt2_res" value="0.2800000011920929"/>
+    <PARAM id="flt2_type" value="14.0"/>
+    <PARAM id="flt_noise" value="1.0"/>
+    <PARAM id="flt_oscA" value="1.0"/>
+    <PARAM id="flt_oscB" value="1.0"/>
+    <PARAM id="flt_oscC" value="1.0"/>
+    <PARAM id="flt_parallel" value="0.0"/>
+    <PARAM id="flt_sub" value="0.0"/>
+    <PARAM id="fxFlt_cutoff" value="2399.9990234375"/>
+    <PARAM id="fxFlt_drive" value="0.1800000071525574"/>
+    <PARAM id="fxFlt_keytrack" value="0.0"/>
+    <PARAM id="fxFlt_mix" value="1.0"/>
+    <PARAM id="fxFlt_morph" value="0.449999988079071"/>
+    <PARAM id="fxFlt_on" value="0.0"/>
+    <PARAM id="fxFlt_pan" value="0.0"/>
+    <PARAM id="fxFlt_res" value="0.2800000011920929"/>
+    <PARAM id="fxFlt_type" value="11.0"/>
+    <PARAM id="fx_chorusDepth" value="0.449999988079071"/>
+    <PARAM id="fx_chorusMix" value="0.300000011920929"/>
+    <PARAM id="fx_chorusOn" value="0.0"/>
+    <PARAM id="fx_chorusRate" value="0.6499999761581421"/>
+    <PARAM id="fx_delayFb" value="0.4199999868869781"/>
+    <PARAM id="fx_delayFilter" value="0.6499999761581421"/>
+    <PARAM id="fx_delayMix" value="0.25"/>
+    <PARAM id="fx_delayMode" value="1.0"/>
+    <PARAM id="fx_delayOn" value="0.0"/>
+    <PARAM id="fx_delaySyncL" value="9.0"/>
+    <PARAM id="fx_delaySyncR" value="7.0"/>
+    <PARAM id="fx_dimMix" value="0.25"/>
+    <PARAM id="fx_dimSize" value="0.3499999940395355"/>
+    <PARAM id="fx_distDrive" value="0.6200000047683716"/>
+    <PARAM id="fx_distMix" value="0.699999988079071"/>
+    <PARAM id="fx_distMode" value="1.0"/>
+    <PARAM id="fx_distOn" value="1.0"/>
+    <PARAM id="fx_distPreFlt" value="0.0"/>
+    <PARAM id="fx_distTone" value="0.7200000286102295"/>
+    <PARAM id="fx_eqHigh" value="1.0"/>
+    <PARAM id="fx_eqLow" value="1.5"/>
+    <PARAM id="fx_eqMid" value="0.0"/>
+    <PARAM id="fx_eqMidFreq" value="650.0000610351562"/>
+    <PARAM id="fx_eqOn" value="1.0"/>
+    <PARAM id="fx_flangerDepth" value="0.550000011920929"/>
+    <PARAM id="fx_flangerFb" value="0.550000011920929"/>
+    <PARAM id="fx_flangerMix" value="0.4000000059604645"/>
+    <PARAM id="fx_flangerOn" value="0.0"/>
+    <PARAM id="fx_flangerPhase" value="0.25"/>
+    <PARAM id="fx_flangerRate" value="0.449999988079071"/>
+    <PARAM id="fx_limiterOn" value="1.0"/>
+    <PARAM id="fx_monoBelow" value="140.0"/>
+    <PARAM id="fx_ottDepth" value="0.800000011920929"/>
+    <PARAM id="fx_ottHigh" value="1.0"/>
+    <PARAM id="fx_ottLow" value="1.5"/>
+    <PARAM id="fx_ottMid" value="0.5"/>
+    <PARAM id="fx_ottOn" value="1.0"/>
+    <PARAM id="fx_ottTime" value="0.3499999940395355"/>
+    <PARAM id="fx_phaserDepth" value="0.6000000238418579"/>
+    <PARAM id="fx_phaserFb" value="0.550000011920929"/>
+    <PARAM id="fx_phaserMix" value="0.4000000059604645"/>
+    <PARAM id="fx_phaserOn" value="0.0"/>
+    <PARAM id="fx_phaserRate" value="0.3799999952316284"/>
+    <PARAM id="fx_reverbDamp" value="0.449999988079071"/>
+    <PARAM id="fx_reverbDecay" value="0.5"/>
+    <PARAM id="fx_reverbLowCut" value="200.0"/>
+    <PARAM id="fx_reverbMix" value="0.2199999988079071"/>
+    <PARAM id="fx_reverbOn" value="0.0"/>
+    <PARAM id="fx_reverbPreDelay" value="0.01999999955296516"/>
+    <PARAM id="fx_reverbSize" value="0.4799999892711639"/>
+    <PARAM id="lfo1_bipolar" value="0.0"/>
+    <PARAM id="lfo1_delay" value="0.0"/>
+    <PARAM id="lfo1_mode" value="0.0"/>
+    <PARAM id="lfo1_phase" value="0.0"/>
+    <PARAM id="lfo1_rate" value="2.000000953674316"/>
+    <PARAM id="lfo1_rise" value="0.0"/>
+    <PARAM id="lfo1_smooth" value="0.05999999865889549"/>
+    <PARAM id="lfo1_sync" value="10.0"/>
+    <PARAM id="lfo2_bipolar" value="0.0"/>
+    <PARAM id="lfo2_delay" value="0.0"/>
+    <PARAM id="lfo2_mode" value="0.0"/>
+    <PARAM id="lfo2_phase" value="0.0"/>
+    <PARAM id="lfo2_rate" value="2.000000953674316"/>
+    <PARAM id="lfo2_rise" value="0.0"/>
+    <PARAM id="lfo2_smooth" value="0.05999999865889549"/>
+    <PARAM id="lfo2_sync" value="10.0"/>
+    <PARAM id="lfo3_bipolar" value="0.0"/>
+    <PARAM id="lfo3_delay" value="0.0"/>
+    <PARAM id="lfo3_mode" value="0.0"/>
+    <PARAM id="lfo3_phase" value="0.0"/>
+    <PARAM id="lfo3_rate" value="2.000000953674316"/>
+    <PARAM id="lfo3_rise" value="0.0"/>
+    <PARAM id="lfo3_smooth" value="0.05999999865889549"/>
+    <PARAM id="lfo3_sync" value="10.0"/>
+    <PARAM id="lfo4_bipolar" value="0.0"/>
+    <PARAM id="lfo4_delay" value="0.0"/>
+    <PARAM id="lfo4_mode" value="0.0"/>
+    <PARAM id="lfo4_phase" value="0.0"/>
+    <PARAM id="lfo4_rate" value="2.000000953674316"/>
+    <PARAM id="lfo4_rise" value="0.0"/>
+    <PARAM id="lfo4_smooth" value="0.05999999865889549"/>
+    <PARAM id="lfo4_sync" value="10.0"/>
+    <PARAM id="lfo5_bipolar" value="0.0"/>
+    <PARAM id="lfo5_delay" value="0.0"/>
+    <PARAM id="lfo5_mode" value="0.0"/>
+    <PARAM id="lfo5_phase" value="0.0"/>
+    <PARAM id="lfo5_rate" value="2.000000953674316"/>
+    <PARAM id="lfo5_rise" value="0.0"/>
+    <PARAM id="lfo5_smooth" value="0.05999999865889549"/>
+    <PARAM id="lfo5_sync" value="10.0"/>
+    <PARAM id="lfo6_bipolar" value="0.0"/>
+    <PARAM id="lfo6_delay" value="0.0"/>
+    <PARAM id="lfo6_mode" value="0.0"/>
+    <PARAM id="lfo6_phase" value="0.0"/>
+    <PARAM id="lfo6_rate" value="2.000000953674316"/>
+    <PARAM id="lfo6_rise" value="0.0"/>
+    <PARAM id="lfo6_smooth" value="0.05999999865889549"/>
+    <PARAM id="lfo6_sync" value="10.0"/>
+    <PARAM id="macro_1" value="0.0"/>
+    <PARAM id="macro_2" value="0.0"/>
+    <PARAM id="macro_3" value="0.0"/>
+    <PARAM id="macro_4" value="0.0"/>
+    <PARAM id="master_gain" value="-3.0"/>
+    <PARAM id="noise_color" value="0.550000011920929"/>
+    <PARAM id="noise_keytrack" value="0.0"/>
+    <PARAM id="noise_level" value="0.25"/>
+    <PARAM id="noise_on" value="0.0"/>
+    <PARAM id="noise_oneShot" value="0.0"/>
+    <PARAM id="noise_pitch" value="0.0"/>
+    <PARAM id="noise_type" value="5.0"/>
+    <PARAM id="oscA_blend" value="0.75"/>
+    <PARAM id="oscA_detune" value="0.119999997317791"/>
+    <PARAM id="oscA_fine" value="0.0"/>
+    <PARAM id="oscA_level" value="0.8799999952316284"/>
+    <PARAM id="oscA_oct" value="-1.0"/>
+    <PARAM id="oscA_on" value="1.0"/>
+    <PARAM id="oscA_pan" value="0.0"/>
+    <PARAM id="oscA_phase" value="0.0"/>
+    <PARAM id="oscA_phaseRand" value="0.0"/>
+    <PARAM id="oscA_power" value="0.0"/>
+    <PARAM id="oscA_semi" value="0.0"/>
+    <PARAM id="oscA_spec" value="0.0"/>
+    <PARAM id="oscA_specMode" value="0.0"/>
+    <PARAM id="oscA_stack" value="0.0"/>
+    <PARAM id="oscA_stereoPhase" value="0.0"/>
+    <PARAM id="oscA_table" value="5.0"/>
+    <PARAM id="oscA_unison" value="2.0"/>
+    <PARAM id="oscA_warp" value="0.4399999976158142"/>
+    <PARAM id="oscA_warpMode" value="1.0"/>
+    <PARAM id="oscA_width" value="0.8500000238418579"/>
+    <PARAM id="oscA_wtPos" value="0.6000000238418579"/>
+    <PARAM id="oscB_blend" value="0.75"/>
+    <PARAM id="oscB_detune" value="0.1400000005960464"/>
+    <PARAM id="oscB_fine" value="0.0"/>
+    <PARAM id="oscB_level" value="0.5"/>
+    <PARAM id="oscB_oct" value="0.0"/>
+    <PARAM id="oscB_on" value="1.0"/>
+    <PARAM id="oscB_pan" value="0.0"/>
+    <PARAM id="oscB_phase" value="0.0"/>
+    <PARAM id="oscB_phaseRand" value="0.0"/>
+    <PARAM id="oscB_power" value="0.0"/>
+    <PARAM id="oscB_semi" value="0.0"/>
+    <PARAM id="oscB_spec" value="0.0"/>
+    <PARAM id="oscB_specMode" value="0.0"/>
+    <PARAM id="oscB_stack" value="0.0"/>
+    <PARAM id="oscB_stereoPhase" value="0.0"/>
+    <PARAM id="oscB_table" value="10.0"/>
+    <PARAM id="oscB_unison" value="3.0"/>
+    <PARAM id="oscB_warp" value="0.0"/>
+    <PARAM id="oscB_warpMode" value="0.0"/>
+    <PARAM id="oscB_width" value="0.8500000238418579"/>
+    <PARAM id="oscB_wtPos" value="0.25"/>
+    <PARAM id="oscC_blend" value="0.75"/>
+    <PARAM id="oscC_detune" value="0.119999997317791"/>
+    <PARAM id="oscC_fine" value="0.0"/>
+    <PARAM id="oscC_level" value="0.5"/>
+    <PARAM id="oscC_oct" value="0.0"/>
+    <PARAM id="oscC_on" value="0.0"/>
+    <PARAM id="oscC_pan" value="0.0"/>
+    <PARAM id="oscC_phase" value="0.0"/>
+    <PARAM id="oscC_phaseRand" value="0.0"/>
+    <PARAM id="oscC_power" value="0.0"/>
+    <PARAM id="oscC_semi" value="0.0"/>
+    <PARAM id="oscC_spec" value="0.0"/>
+    <PARAM id="oscC_specMode" value="0.0"/>
+    <PARAM id="oscC_stack" value="0.0"/>
+    <PARAM id="oscC_stereoPhase" value="0.0"/>
+    <PARAM id="oscC_table" value="0.0"/>
+    <PARAM id="oscC_unison" value="1.0"/>
+    <PARAM id="oscC_warp" value="0.0"/>
+    <PARAM id="oscC_warpMode" value="0.0"/>
+    <PARAM id="oscC_width" value="0.8500000238418579"/>
+    <PARAM id="oscC_wtPos" value="0.25"/>
+    <PARAM id="quality_os" value="0.0"/>
+    <PARAM id="rand1_bipolar" value="1.0"/>
+    <PARAM id="rand1_rate" value="1.49999988079071"/>
+    <PARAM id="rand1_stereo" value="0.0"/>
+    <PARAM id="rand1_style" value="0.0"/>
+    <PARAM id="rand1_sync" value="7.0"/>
+    <PARAM id="rand2_bipolar" value="1.0"/>
+    <PARAM id="rand2_rate" value="1.49999988079071"/>
+    <PARAM id="rand2_stereo" value="0.0"/>
+    <PARAM id="rand2_style" value="0.0"/>
+    <PARAM id="rand2_sync" value="7.0"/>
+    <PARAM id="sub_direct" value="1.0"/>
+    <PARAM id="sub_drive" value="0.119999997317791"/>
+    <PARAM id="sub_level" value="0.7599999904632568"/>
+    <PARAM id="sub_oct" value="-1.0"/>
+    <PARAM id="sub_on" value="1.0"/>
+    <PARAM id="sub_phase" value="0.0"/>
+    <PARAM id="sub_shape" value="0.0"/>
+    <PARAM id="voice_alwaysGlide" value="0.0"/>
+    <PARAM id="voice_bend" value="12.0"/>
+    <PARAM id="voice_glide" value="0.02999999932944775"/>
+    <PARAM id="voice_legato" value="1.0"/>
+    <PARAM id="voice_max" value="16.0"/>
+    <PARAM id="voice_mono" value="1.0"/>
+  </SubForgeState>
+  <ModMatrix>
+    <Slot index="0" source="4" dest="25" amount="0.6200000047683716" bipolar="0"
+          enabled="1" aux="0" curve="0.0" stereo="0"/>
+    <Slot index="1" source="4" dest="2" amount="0.4399999976158142" bipolar="0"
+          enabled="1" aux="0" curve="0.0" stereo="0"/>
+    <Slot index="2" source="3" dest="6" amount="0.300000011920929" bipolar="0"
+          enabled="1" aux="0" curve="0.0" stereo="0"/>
+    <Slot index="3" source="12" dest="25" amount="0.4799999892711639" bipolar="0"
+          enabled="1" aux="0" curve="0.0" stereo="0"/>
+  </ModMatrix>
+  <LfoShapes>
+    <Lfo index="0">
+      <Node x="0.0" y="0.0" c="0.5"/>
+      <Node x="0.3799999952316284" y="1.0" c="-0.449999988079071"/>
+      <Node x="0.8500000238418579" y="0.05000000074505806" c="0.0"/>
+      <Node x="1.0" y="0.0" c="0.0"/>
+    </Lfo>
+    <Lfo index="1">
+      <Node x="0.0" y="1.0" c="-0.75"/>
+      <Node x="0.3499999940395355" y="0.119999997317791" c="-0.5"/>
+      <Node x="1.0" y="0.0" c="0.0"/>
+    </Lfo>
+    <Lfo index="2">
+      <Node x="0.0" y="1.0" c="0.0"/>
+      <Node x="0.239999994635582" y="1.0" c="0.0"/>
+      <Node x="0.25" y="0.4000000059604645" c="0.0"/>
+      <Node x="0.4900000095367432" y="0.4000000059604645" c="0.0"/>
+      <Node x="0.5" y="0.8500000238418579" c="0.0"/>
+      <Node x="0.7400000095367432" y="0.8500000238418579" c="0.0"/>
+      <Node x="0.75" y="0.1500000059604645" c="0.0"/>
+      <Node x="1.0" y="0.1500000059604645" c="0.0"/>
+    </Lfo>
+    <Lfo index="3">
+      <Node x="0.0" y="0.949999988079071" c="-0.4000000059604645"/>
+      <Node x="0.25" y="0.1500000059604645" c="0.300000011920929"/>
+      <Node x="0.5" y="0.8500000238418579" c="-0.4000000059604645"/>
+      <Node x="0.7200000286102295" y="0.3499999940395355" c="0.4000000059604645"/>
+      <Node x="0.8799999952316284" y="1.0" c="-0.5"/>
+      <Node x="1.0" y="0.0" c="0.0"/>
+    </Lfo>
+    <Lfo index="4">
+      <Node x="0.0" y="0.5" c="0.3499999940395355"/>
+      <Node x="0.25" y="1.0" c="-0.3499999940395355"/>
+      <Node x="0.5" y="0.5" c="0.3499999940395355"/>
+      <Node x="0.75" y="0.0" c="-0.3499999940395355"/>
+      <Node x="1.0" y="0.5" c="0.0"/>
+    </Lfo>
+    <Lfo index="5">
+      <Node x="0.0" y="1.0" c="-0.25"/>
+      <Node x="1.0" y="0.0" c="0.0"/>
+    </Lfo>
+  </LfoShapes>
+  <FxOrder s0="0" s1="1" s2="2" s3="3" s4="4" s5="5" s6="6" s7="7" s8="8"/>
+</SubForgePatch>

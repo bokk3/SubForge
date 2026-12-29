@@ -29,7 +29,7 @@
   - Reorder any module in the real-time signal chain with `<` / `>` controls
 - **Studio Engine & Preset Bank (`BASS LAB` tab)**
   - **1x / 2x / 4x Oversampling**, **1–32 Voice Polyphony**, Mono / Legato / Always-Glide, live Phase-Locked Oscilloscope + 1024-pt FFT Spectrum (`SUB <120Hz`) + Stereo Phase Correlation
-  - **40 Curated Factory Presets** (Neuro & DnB, Dubstep, Techno & Acid, House & Garage, Clean Subs, Leads & Plucks, Pads & Atmos) + live search + **`.sfpreset` User Preset Save/Load** + instant *Randomize Bass*
+  - **116 Curated Factory Presets** across 15 categories (Neuro & DnB, Dubstep, Techno & Acid, House & Garage, Clean Subs, Leads & Plucks, Pads & Atmos, Trap, Hardcore, Hard Bass, Tek, Hardstyle, Bunker, Forest, Rave & Breakbeat) + live search + **`.sfpreset` User Preset Library** (`presets/`) + instant *Randomize Bass*
 
 | FX Rack (9 Reorderable Modules) | Wavetable Editor (Formula + 64-Partial FFT) |
 |---|---|

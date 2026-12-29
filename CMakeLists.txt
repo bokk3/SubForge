@@ -63,6 +63,7 @@ set(SUBFORGE_CORE_SOURCES
     source/dsp/SynthEngine.cpp
     source/state/Parameters.cpp
     source/state/FactoryPresets.cpp
+    source/state/GenrePresets.cpp
     source/gui/Theme.cpp
     source/gui/LookAndFeel.cpp
     source/gui/ModKnob.cpp
